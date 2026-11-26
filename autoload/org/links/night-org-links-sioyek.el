@@ -37,3 +37,13 @@
          :command cmd)))))
 
 (org-link-set-parameters "sioyek-v1" :follow #'night/org-link-sioyek-follow)
+
+;;; [[sioyek://open?path=~/x.pdf&page=3][Open]]: an app link, as agent-desk renders a
+;;; deliverable's URL in org. Hands the whole URL to macOS `open', so whichever app
+;;; registered the `sioyek:' scheme handles it, the same as a browser click on the desk.
+(defun night/org-link-sioyek-url-follow (path _arg)
+  (let ((url (concat "sioyek:" path)))
+    (unless (eql 0 (call-process "/usr/bin/open" nil nil nil url))
+      (user-error "open could not hand %s to an app" url))))
+
+(org-link-set-parameters "sioyek" :follow #'night/org-link-sioyek-url-follow)
