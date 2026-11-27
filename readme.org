@@ -76,6 +76,8 @@ Create a helper function `night/z-var-get` which, when brish is available (`nigh
 **** See [[file:docs/audiofile-mpv-server.md][docs/audiofile-mpv-server.md]].
 
 * Notes
+** Open a document's PDF
+*** =M-x night/open-corresponding-pdf= opens the current document's existing PDF with =zopen=. In Org it honors =#+EXPORT_FILE_NAME:= and falls back to a same-named PDF next to the source file. See [[file:docs/org-corresponding-pdf.md][PDF lookup and Org links]].
 ** Bookmarks
 *** =SPC b m= saves a file bookmark without a position. Use =C-u SPC b m= or =M-x night/bookmark-set-with-position= to save the current location. See [[file:docs/bookmarks.md][bookmark behavior]].
 ** At-tags
