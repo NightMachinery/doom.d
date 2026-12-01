@@ -55,15 +55,32 @@ def request(session, path='', **params):
     from google.auth.exceptions import RefreshError
 
     account = json.loads((ROOT / 'mail/gmail/.gmailieer.json').read_text())['account']
+    # Gmail signals per-user rate limits as 429 or as 403 with a rate-limit
+    # reason, for example while a lieer pull runs at the same time.
+    for delay in (2, 4, 8, 16, 32, None):
+        try:
+            response = session.get(API.format(quote(account, safe='')) + path, params=params, timeout=30)
+        except RefreshError as error:
+            raise GmailAuthError(' '.join(str(error).split())[:300]) from error
+        if response.status_code == 401:
+            raise GmailAuthError('Gmail API returned HTTP 401')
+        if response.ok:
+            return response.json()
+        reasons = gmail_error_reasons(response)
+        limited = response.status_code in {429, 500, 502, 503, 504} or (
+            response.status_code == 403 and reasons & {'rateLimitExceeded', 'userRateLimitExceeded'})
+        if not limited or delay is None:
+            detail = ', '.join(sorted(reasons)) or 'no reason given'
+            raise RuntimeError(f'Gmail API returned HTTP {response.status_code} ({detail})')
+        time.sleep(delay)
+
+
+def gmail_error_reasons(response):
     try:
-        response = session.get(API.format(quote(account, safe='')) + path, params=params, timeout=30)
-    except RefreshError as error:
-        raise GmailAuthError(' '.join(str(error).split())[:300]) from error
-    if response.status_code == 401:
-        raise GmailAuthError('Gmail API returned HTTP 401')
-    if not response.ok:
-        raise RuntimeError(f'Gmail API returned HTTP {response.status_code}')
-    return response.json()
+        error = response.json().get('error', {})
+        return {str(item.get('reason', '')) for item in error.get('errors', [])} - {''}
+    except ValueError:
+        return set()
 
 
 def desk(*args, text=None):
