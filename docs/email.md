@@ -32,8 +32,31 @@ per line). Steam mail forwarded from any other Steam account is dropped before
 the scan reads it. Steam addresses each mail to its account in `To`, while
 `Delivered-To` names this mailbox, so the match uses `To`. Without the file, no
 Steam mail is scanned. Each delivered Steam game links to its SteamDB page in
-the Ukraine store region for the price history chart. SteamDB blocks automated
-access, so the chart itself cannot be embedded.
+the Ukraine store region. SteamDB blocks automated access, so its chart cannot
+be embedded. Instead, when the private `offer-scan/itad-api-key` file holds an
+[IsThereAnyDeal API key](https://isthereanydeal.com/apps/my/), each game also
+links to its IsThereAnyDeal price history, and a photo of a chart follows the
+offer message: two years of Steam prices in the Ukraine store, drawn as SVG and
+converted with `rsvg-convert` (Homebrew librsvg). A failed chart never stops
+the scan.
+
+When Gmail refuses the stored sign-in, the scan files one blocking question on
+agent-desk (project `gmail-offers`) and stops. Answering the question re-arms
+the alert, so a scan that still cannot sign in asks again; the first scan that
+gets through says so on the same question.
+
+To sign in again, use your own Google OAuth client. Lieer's built-in client was
+deleted in 2026-11, so `authorize` without `-c` no longer works.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), pick or
+   create a project and enable the Gmail API.
+2. Under Google Auth Platform, set up the consent screen as External, add the
+   Gmail address as a test user, then publish the app (In production). An app
+   left in Testing loses its sign-in after seven days. Google will warn that
+   the app is unverified; continue through Advanced.
+3. Under Clients, create a Desktop app client and download its JSON.
+4. Run `~/.local/share/night-gmail/night-gmail authorize -f -c <client.json>`
+   and sign in with the scanned Gmail address in the browser that opens.
 Qualifying offers go to the Telegram heart destination as rich Markdown, with
 redemption links and an original Gmail link when available. Expand the English
 details to see the offer terms and up to two relevant public product photos

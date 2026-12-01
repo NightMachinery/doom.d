@@ -30,6 +30,10 @@ OFFER_HISTORY_GRACE = dt.timedelta(days=7)
 API = 'https://gmail.googleapis.com/gmail/v1/users/{}/messages'
 PHOTO_LABEL = 'Product photo'
 PHOTO_LINE = f'  ![{PHOTO_LABEL}]('
+ITAD_API = 'https://api.isthereanydeal.com'
+ITAD_STEAM_SHOP = 61
+CHART_COUNTRY = 'UA'
+CHART_DAYS = 730
 STEAM_APP = re.compile(r'https?://store\.steampowered\.com/app/([0-9]{1,10})(?:/([^/?#\s\]]*))?', re.I)
 
 
@@ -388,6 +392,180 @@ def markdown(text):
     return re.sub(r'([\\`*_{}\[\]()#+.!|~$-])', r'\\\1', escape(text, quote=False))
 
 
+def itad_key():
+    path = STATE / 'itad-api-key'
+    return path.read_text().strip() if path.exists() else ''
+
+
+def itad_get(key, path, **params):
+    import requests
+
+    response = requests.get(ITAD_API + path, params=params, headers={'ITAD-API-Key': key}, timeout=20)
+    response.raise_for_status()
+    return response.json()
+
+
+def itad_game(key, app_id):
+    """The IsThereAnyDeal game for a Steam app id, or None."""
+    found = itad_get(key, '/games/lookup/v1', appid=app_id)
+    game = found.get('game') if found.get('found') else None
+    if (game and re.fullmatch(r'[0-9a-z][0-9a-z-]*', str(game.get('slug', '')))
+            and re.fullmatch(r'[0-9a-f-]{36}', str(game.get('id', '')))):
+        return {'id': game['id'], 'slug': game['slug'], 'title': str(game.get('title', ''))}
+    return None
+
+
+def itad_page(game):
+    return f'https://isthereanydeal.com/game/{game["slug"]}/history/'
+
+
+def itad_history(key, game_id):
+    """Steam price changes in the chart country, oldest first: (time, price, regular, currency)."""
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=CHART_DAYS)
+    rows = itad_get(key, '/games/history/v2', id=game_id, country=CHART_COUNTRY,
+                    shops=ITAD_STEAM_SHOP, since=since.isoformat(timespec='seconds'))
+    points = []
+    for row in rows:
+        if (row.get('shop') or {}).get('id') != ITAD_STEAM_SHOP:
+            continue
+        when = dt.datetime.fromisoformat(row['timestamp'])
+        deal = row.get('deal')
+        if deal:
+            points.append((when, float(deal['price']['amount']), float(deal['regular']['amount']),
+                           str(deal['price']['currency'])))
+        else:
+            points.append((when, None, None, None))
+    return sorted(points, key=lambda point: point[0])
+
+
+def nice_step(span, ticks=5):
+    raw = span / ticks
+    magnitude = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1
+    return next(magnitude * f for f in (1, 2, 2.5, 5, 10) if magnitude * f >= raw)
+
+
+def price_chart_svg(title, points, now):
+    """A step chart of the Steam price and regular price, as SVG text."""
+    priced = [p for p in points if p[1] is not None]
+    currency = priced[-1][3]
+    width, height, left, right, top, bottom = 960, 440, 64, 120, 84, 44
+    x0, x1 = points[0][0], now
+    span = max((x1 - x0).total_seconds(), 1)
+    step = nice_step(max(max(p[2] for p in priced), max(p[1] for p in priced)) * 1.05)
+    y_max = step * math.ceil(max(max(p[2] for p in priced), max(p[1] for p in priced)) * 1.05 / step)
+    def x(when):
+        return left + (width - left - right) * (when - x0).total_seconds() / span
+    def y(amount):
+        return top + (height - top - bottom) * (1 - amount / y_max)
+    def esc(text):
+        return escape(text, quote=True)
+    ink, muted, grid, series = '#191919', '#666666', '#e4e4e4', '#257de0'
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+           f'viewBox="0 0 {width} {height}" font-family="Helvetica, Arial, sans-serif">',
+           f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+           f'<text x="{left}" y="30" font-size="20" font-weight="bold" fill="{ink}">{esc(title[:70])}</text>',
+           f'<text x="{left}" y="54" font-size="14" fill="{muted}">Steam price in Ukraine ({esc(currency)}), '
+           f'from IsThereAnyDeal</text>']
+    tick = 0.0
+    while tick <= y_max + 1e-9:
+        out.append(f'<line x1="{left}" x2="{width - right}" y1="{y(tick):.1f}" y2="{y(tick):.1f}" '
+                   f'stroke="{grid}" stroke-width="1"/>')
+        out.append(f'<text x="{left - 8}" y="{y(tick) + 4:.1f}" font-size="12" fill="{muted}" '
+                   f'text-anchor="end">{tick:g}</text>')
+        tick += step
+    months = max(1, round(span / (86400 * 30.4) / 6))
+    month = dt.datetime(x0.year, x0.month, 1, tzinfo=x0.tzinfo) 
+    labels = 0
+    while month <= x1 and labels < 12:
+        if month >= x0:
+            out.append(f'<text x="{x(month):.1f}" y="{height - bottom + 20}" font-size="12" fill="{muted}" '
+                       f'text-anchor="middle">{month.strftime("%b %Y")}</text>')
+            labels += 1
+        total = month.month - 1 + months
+        month = month.replace(year=month.year + total // 12, month=total % 12 + 1)
+    def path(index, dashed, colour, widthpx):
+        segments, current = [], []
+        for here, after in zip(points, points[1:] + [(now, None, None, None)]):
+            if here[index] is None:
+                if current:
+                    segments.append(current)
+                current = []
+                continue
+            current += [(x(here[0]), y(here[index])), (x(after[0]), y(here[index]))]
+        if current:
+            segments.append(current)
+        dash = ' stroke-dasharray="6 5"' if dashed else ''
+        return [f'<polyline fill="none" stroke="{colour}" stroke-width="{widthpx}"{dash} '
+                f'stroke-linejoin="round" points="' + ' '.join(f'{a:.1f},{b:.1f}' for a, b in seg) + '"/>'
+                for seg in segments]
+    out += path(2, True, muted, 1.5) + path(1, False, series, 2)
+    low = min(priced, key=lambda p: (p[1], p[0]))
+    last = priced[-1]
+    out.append(f'<circle cx="{x(low[0]):.1f}" cy="{y(low[1]):.1f}" r="5" fill="{series}" '
+               f'stroke="#ffffff" stroke-width="2"/>')
+    anchor = 'end' if x(low[0]) > width - right - 140 else 'start'
+    shift = -8 if anchor == 'end' else 8
+    out.append(f'<text x="{x(low[0]) + shift:.1f}" y="{y(low[1]) + 20:.1f}" font-size="13" fill="{ink}" '
+               f'text-anchor="{anchor}">Lowest {low[1]:.2f} ({low[0].strftime("%b %Y")})</text>')
+    out.append(f'<text x="{width - right + 8}" y="{y(last[1]) + 4:.1f}" font-size="13" fill="{ink}">'
+               f'Now {last[1]:.2f}</text>')
+    regular_y = min(y(last[2]) - 6, y(last[1]) - 14)
+    out.append(f'<text x="{width - right + 8}" y="{regular_y:.1f}" font-size="12" fill="{muted}">'
+               f'Regular {last[2]:.2f}</text>')
+    legend_x = width - right - 260
+    out.append(f'<line x1="{legend_x}" x2="{legend_x + 24}" y1="50" y2="50" stroke="{series}" stroke-width="2"/>'
+               f'<text x="{legend_x + 30}" y="54" font-size="13" fill="{ink}">Price</text>'
+               f'<line x1="{legend_x + 90}" x2="{legend_x + 114}" y1="50" y2="50" stroke="{muted}" '
+               f'stroke-width="1.5" stroke-dasharray="6 5"/>'
+               f'<text x="{legend_x + 120}" y="54" font-size="13" fill="{ink}">Regular price</text>')
+    out.append('</svg>')
+    return '\n'.join(out)
+
+
+def price_chart_png(key, game, directory):
+    points = itad_history(key, game['id'])
+    if not any(p[1] is not None for p in points):
+        return None
+    now = dt.datetime.now(dt.timezone.utc)
+    svg = directory / f'{game["slug"]}.svg'
+    png = directory / f'{game["slug"]}.png'
+    svg.write_text(price_chart_svg(game['title'] or game['slug'], points, now))
+    renderer = shutil.which('rsvg-convert') or '/opt/homebrew/bin/rsvg-convert'
+    subprocess.run([renderer, '--zoom=2', '-o', str(png), str(svg)], check=True, capture_output=True, timeout=60)
+    return png
+
+
+def send_charts(charts):
+    """Send each delivered Steam game's price chart as a photo. Best effort."""
+    key = itad_key()
+    if not key or not charts:
+        return
+    directory = STATE / 'charts'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    command = ('[[ -n ${tlg_heart-} ]] || exit 1\n'
+               'command tsend --parse-mode=html --file="$2" -- "${tlg_heart}" "$1"')
+    shell = next(path for path in ('/opt/homebrew/bin/zsh', '/usr/local/bin/zsh', '/bin/zsh')
+                 if os.access(path, os.X_OK))
+    for chart in charts:
+        game = chart['game']
+        try:
+            png = price_chart_png(key, game, directory)
+            if not png:
+                continue
+            caption = (f'<b>{escape(game["title"] or game["slug"])}</b>: Steam price history in Ukraine\n'
+                       f'<a href="{escape(steamdb_chart(chart["app_id"]))}">SteamDB (Ukraine)</a> · '
+                       f'<a href="{escape(itad_page(game))}">IsThereAnyDeal</a>')
+            result = subprocess.run([shell, '-lc', command, 'gmail-offers', caption, str(png)],
+                                    capture_output=True, timeout=120)
+            if result.returncode:
+                raise RuntimeError('Telegram photo delivery failed')
+        except Exception as error:  # A chart never blocks the scan.
+            print(f'Price chart for Steam app {chart["app_id"]} skipped: {error}', file=sys.stderr)
+        finally:
+            for leftover in directory.glob(f'{game["slug"]}.*'):
+                leftover.unlink(missing_ok=True)
+
+
 def steamdb_chart(app_id):
     # SteamDB serves its price history on the app page; cc selects the store region.
     return f'https://steamdb.info/app/{app_id}/?cc=ua'
@@ -400,6 +578,7 @@ def markdown_link(label, url):
 
 def render_offers(offers, pending, state):
     groups = {}
+    key = itad_key()
     now = dt.datetime.now(dt.timezone.utc)
     seen = {delivery_key(record) for record in state.get('delivered_offers', [])
             if dt.datetime.fromisoformat(record['expires']) > now}
@@ -443,10 +622,20 @@ def render_offers(offers, pending, state):
         if not isinstance(steam_apps, list):
             raise ValueError('steam_appids must be a list')
         known_apps = pending.get('steam_apps', {}).get(source, [])
+        charts = []
         for app_id in dict.fromkeys(steam_apps):
             if type(app_id) is not int or str(app_id) not in known_apps:
                 raise ValueError('steam_appids must come from the opened message')
             actions.append(markdown_link('SteamDB price chart (Ukraine)', steamdb_chart(app_id)))
+            game = None
+            if key:
+                try:
+                    game = itad_game(key, app_id)
+                except Exception as error:  # The links and chart are extras.
+                    print(f'IsThereAnyDeal lookup for Steam app {app_id} failed: {error}', file=sys.stderr)
+            if game:
+                actions.append(markdown_link('IsThereAnyDeal price history', itad_page(game)))
+                charts.append({'app_id': app_id, 'game': game})
         gmail_url = pending.get('sources', {}).get(source)
         if gmail_url:
             actions.append(markdown_link('Open in Gmail', gmail_url))
@@ -466,11 +655,12 @@ def render_offers(offers, pending, state):
                 lines += ['  !' + markdown_link(PHOTO_LABEL, images[image_id - 1]), '']
         lines.append('  </details>')
         block = '\n'.join(lines)
-        _, blocks, records = groups.setdefault(record['merchant'], (merchant, [], []))
+        _, blocks, records, group_charts = groups.setdefault(record['merchant'], (merchant, [], [], []))
         blocks.append(block)
         records.append(record)
-    for merchant, blocks, records in groups.values():
-        yield f'- **{markdown(merchant)}**\n' + '\n\n'.join(blocks), records
+        group_charts += charts
+    for merchant, blocks, records, group_charts in groups.values():
+        yield f'- **{markdown(merchant)}**\n' + '\n\n'.join(blocks), records, group_charts
 
 
 def without_photos(text):
@@ -521,24 +711,25 @@ def complete_scan(state, token, offers):
         raise ValueError('Expected a JSON array of offers')
     prune_history(state)
     batches = []
-    text, delivered = '', []
-    for block, records in render_offers(offers, pending, state):
+    text, delivered, charts = '', [], []
+    for block, records, block_charts in render_offers(offers, pending, state):
         if not telegram_batch_fits(block):
             block = without_photos(block)
         if not telegram_batch_fits(block):
             raise ValueError('A merchant summary is too long for Telegram')
         joined = '\n'.join(filter(None, [text, block]))
         if not telegram_batch_fits(joined):
-            batches.append((text, delivered))
-            text, delivered = block, records
+            batches.append((text, delivered, charts))
+            text, delivered, charts = block, records, block_charts
         else:
-            text, delivered = joined, delivered + records
+            text, delivered, charts = joined, delivered + records, charts + block_charts
     if text:
-        batches.append((text, delivered))
-    for text, records in batches:
+        batches.append((text, delivered, charts))
+    for text, records, batch_charts in batches:
         notify(text)
         state.setdefault('delivered_offers', []).extend(records)
         save(state)
+        send_charts(batch_charts)
     finish_window(state, pending['through'])
 
 
