@@ -41,9 +41,12 @@ converted with `rsvg-convert` (Homebrew librsvg). A failed chart never stops
 the scan.
 
 When Gmail refuses the stored sign-in, the scan files one blocking question on
-agent-desk (project `gmail-offers`) and stops. Answering the question re-arms
-the alert, so a scan that still cannot sign in asks again; the first scan that
-gets through says so on the same question.
+agent-desk (project `gmail-offers`) and stops. Each scan also checks the
+IsThereAnyDeal key first, and files a blocking question when the key file is
+missing or the API rejects the key (HTTP 401 or 403); a network error asks
+nothing. Answering a question re-arms its alert, so a scan that still has the
+problem asks again; the first scan that gets through says so on the same
+question.
 
 To sign in again, use your own Google OAuth client. Lieer's built-in client was
 deleted in 2026-11, so `authorize` without `-c` no longer works.

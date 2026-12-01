@@ -77,12 +77,10 @@ def desk_node():
     return run
 
 
-def alert_auth(state, error):
-    """File one blocking desk question per sign-in outage."""
-    if state.get('auth_alert'):
-        return
-    on_answer = shlex.join([sys.executable, str(Path(__file__).resolve()), 'auth-answered'])
-    body = f"""The daily Gmail offers scan cannot sign in to Gmail, so no offers are scanned until it is re-authorized.
+ALERTS = {
+    'gmail': {
+        'title': 'Gmail offers scan cannot sign in: re-authorize Gmail',
+        'body': """The daily Gmail offers scan cannot sign in to Gmail, so no offers are scanned until it is re-authorized.
 
 Gmail said: `{error}`
 
@@ -90,27 +88,53 @@ To fix it, sign in again with your own Google OAuth client (Desktop app type), t
 
     ~/.local/share/night-gmail/night-gmail authorize -f -c <client_secret.json>
 
-The steps for making the client are in `~/doom.d/docs/email.md` (section Personal Gmail). Answering only re-arms this alert: if the next scan still cannot sign in, it asks again. When a scan gets through, it says so here.
-"""
-    node = desk_node()
-    result = desk('ask', '--blocked', '--node', node, '--on-answer', on_answer,
-                  '--title', 'Gmail offers scan cannot sign in: re-authorize Gmail', text=body)
+The steps for making the client are in `~/doom.d/docs/email.md` (section Personal Gmail).""",
+        'recovered': ('Gmail offers scan can sign in again',
+                      'A scan reached Gmail again, so the daily offer scans have resumed.'),
+    },
+    'itad': {
+        'title': 'Gmail offers scan: IsThereAnyDeal API key missing or rejected',
+        'body': """The Gmail offers scan cannot use the IsThereAnyDeal API, so Steam deals arrive without their IsThereAnyDeal link and Ukraine price chart. Everything else still works.
+
+Problem: `{error}`
+
+To fix it, copy the API key of your app at https://isthereanydeal.com/apps/my/ (the API Key field, not OAuth), then run this and answer this question:
+
+    pbpaste > ~/.local/share/night-gmail/offer-scan/itad-api-key && chmod 600 ~/.local/share/night-gmail/offer-scan/itad-api-key""",
+        'recovered': ('Gmail offers scan: IsThereAnyDeal key works again',
+                      'A scan used the IsThereAnyDeal API again, so Steam deals get their charts again.'),
+    },
+}
+
+
+def raise_alert(state, service, error):
+    """File one blocking desk question per outage of a service."""
+    alerts = state.setdefault('alerts', {})
+    if alerts.get(service):
+        return
+    spec = ALERTS[service]
+    on_answer = shlex.join([sys.executable, str(Path(__file__).resolve()), 'alert-answered', service])
+    body = (spec['body'].format(error=' '.join(str(error).split())[:300]) + '\n\n'
+            'Answering only re-arms this alert: if the next scan still has the problem, it asks again. '
+            'When a scan gets through, it says so here.\n')
+    result = desk('ask', '--blocked', '--node', desk_node(), '--on-answer', on_answer,
+                  '--title', spec['title'], text=body)
     if result.returncode:
         print('agent-desk ask failed: ' + ' '.join(result.stderr.split())[:300], file=sys.stderr)
         return
     question = re.search(r'\bq-[0-9a-z]+\b', result.stdout)
-    state['auth_alert'] = {'question': question[0] if question else '', 'since': int(time.time())}
+    alerts[service] = {'question': question[0] if question else '', 'since': int(time.time())}
     save(state)
 
 
-def auth_recovered(state):
-    alert = state.pop('auth_alert', None)
+def clear_alert(state, service):
+    alert = state.get('alerts', {}).pop(service, None)
     if not alert:
         return
     save(state)
     if alert.get('question'):
-        desk('tell', '--re', alert['question'], '--title', 'Gmail offers scan can sign in again',
-             text='A scan reached Gmail again, so the daily offer scans have resumed.\n')
+        title, text = ALERTS[service]['recovered']
+        desk('tell', '--re', alert['question'], '--title', title, text=text + '\n')
 
 
 def save(state):
@@ -401,6 +425,9 @@ def itad_get(key, path, **params):
     import requests
 
     response = requests.get(ITAD_API + path, params=params, headers={'ITAD-API-Key': key}, timeout=20)
+    if response.status_code in {401, 403}:
+        reason = ' '.join(response.text.split())[:200]
+        raise ItadKeyError(f'IsThereAnyDeal returned HTTP {response.status_code}: {reason}')
     response.raise_for_status()
     return response.json()
 
@@ -413,6 +440,25 @@ def itad_game(key, app_id):
             and re.fullmatch(r'[0-9a-f-]{36}', str(game.get('id', '')))):
         return {'id': game['id'], 'slug': game['slug'], 'title': str(game.get('title', ''))}
     return None
+
+
+class ItadKeyError(RuntimeError):
+    """IsThereAnyDeal has no usable API key: missing, invalid or expired."""
+
+
+def check_itad(state):
+    """Alert when the IsThereAnyDeal key is missing or rejected; clear the alert when it works."""
+    key = itad_key()
+    try:
+        if not key:
+            raise ItadKeyError('The key file offer-scan/itad-api-key is missing or empty')
+        itad_get(key, '/games/lookup/v1', appid=620)
+    except ItadKeyError as error:
+        raise_alert(state, 'itad', error)
+    except Exception as error:  # A network hiccup says nothing about the key.
+        print(f'IsThereAnyDeal check failed: {error}', file=sys.stderr)
+    else:
+        clear_alert(state, 'itad')
 
 
 def itad_page(game):
@@ -744,7 +790,8 @@ def main():
                                   help='Deliver qualifying offers and save the checkpoint.')
     complete_cmd.add_argument('token')
     complete_cmd.add_argument('--offers', type=Path)
-    sub.add_parser('auth-answered', help='Re-arm the sign-in alert after the user answered it.')
+    sub.add_parser('alert-answered', help='Re-arm an alert after the user answered it.').add_argument(
+        'service', choices=sorted(ALERTS))
     args = parser.parse_args()
     os.umask(0o077)
     STATE.mkdir(mode=0o700, exist_ok=True)
@@ -752,23 +799,24 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = STATE / 'state.json'
         state = json.loads(path.read_text()) if path.exists() else {}
-        if args.command == 'auth-answered':
-            # agent-desk runs this when the user answers the sign-in question.
-            state.pop('auth_alert', None)
+        if args.command == 'alert-answered':
+            # agent-desk runs this when the user answers an alert's question.
+            state.get('alerts', {}).pop(args.service, None)
             save(state)
             return
         try:
             if args.command == 'fetch':
+                check_itad(state)
                 fetch(state, args.probe)
             elif args.command == 'open':
                 open_message(state, args.token, args.message_id)
             else:
                 complete_scan(state, args.token, json.loads(args.offers.read_text()) if args.offers else [])
         except GmailAuthError as error:
-            alert_auth(state, error)
+            raise_alert(state, 'gmail', error)
             sys.exit(f'Gmail sign-in failed: {error}')
         if args.command == 'fetch':
-            auth_recovered(state)
+            clear_alert(state, 'gmail')
 
 
 if __name__ == '__main__':
