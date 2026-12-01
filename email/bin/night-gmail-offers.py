@@ -4,7 +4,7 @@
 import argparse
 import base64
 import datetime as dt
-from email.utils import parseaddr
+from email.utils import getaddresses, parseaddr
 import fcntl
 from html import escape
 from html.parser import HTMLParser
@@ -27,6 +27,7 @@ OFFER_HISTORY_GRACE = dt.timedelta(days=7)
 API = 'https://gmail.googleapis.com/gmail/v1/users/{}/messages'
 PHOTO_LABEL = 'Product photo'
 PHOTO_LINE = f'  ![{PHOTO_LABEL}]('
+STEAM_APP = re.compile(r'https?://store\.steampowered\.com/app/([0-9]{1,10})(?:/([^/?#\s\]]*))?', re.I)
 
 
 def gmail():
@@ -64,10 +65,44 @@ def fresh(timestamp):
     return timestamp >= time.time_ns() // 1_000_000 - 7 * DAY * 1000
 
 
+def header_values(headers, name):
+    return [h['value'] for h in headers if h['name'].lower() == name]
+
+
+def sender_domain(headers):
+    sender = next(iter(header_values(headers, 'from')), '')
+    return parseaddr(sender)[1].rpartition('@')[2].casefold()
+
+
 def keepa_alert(headers):
-    sender = next((h['value'] for h in headers if h['name'].lower() == 'from'), '')
-    domain = parseaddr(sender)[1].rpartition('@')[2].casefold()
+    domain = sender_domain(headers)
     return domain == 'keepa.com' or domain.endswith('.keepa.com')
+
+
+def steam_mail(headers):
+    domain = sender_domain(headers)
+    return domain == 'steampowered.com' or domain.endswith('.steampowered.com')
+
+
+def own_steam_account(headers):
+    """Whether Steam addressed this mail to one of the wanted Steam accounts.
+
+    Mail forwarded from other Steam accounts keeps their address in To, while
+    Delivered-To names this mailbox, so only To identifies the account. The
+    wanted addresses live in the private offer-scan/steam-accounts file, one
+    per line; without it, no Steam mail is scanned.
+    """
+    path = STATE / 'steam-accounts'
+    wanted = set()
+    if path.exists():
+        wanted = {line.strip().casefold() for line in path.read_text().splitlines()
+                  if line.strip() and not line.lstrip().startswith('#')}
+    recipients = {address.casefold() for _, address in getaddresses(header_values(headers, 'to'))}
+    return bool(wanted & recipients)
+
+
+def skipped_sender(headers):
+    return keepa_alert(headers) or (steam_mail(headers) and not own_steam_account(headers))
 
 
 def prune_history(state):
@@ -88,10 +123,10 @@ def fetch(state, probe=False):
             for hit in page.get('messages', []):
                 message_id = hit['id']
                 details = request(session, '/' + message_id, format='metadata',
-                                  metadataHeaders='From', fields='internalDate,payload/headers')
+                                  metadataHeaders=['From', 'To'], fields='internalDate,payload/headers')
                 received = int(details['internalDate'])
                 if (start * 1000 <= received < now * 1000 and fresh(received)
-                        and not keepa_alert(details.get('payload', {}).get('headers', []))):
+                        and not skipped_sender(details.get('payload', {}).get('headers', []))):
                     candidates[message_id] = received
             if 'nextPageToken' not in page:
                 break
@@ -219,7 +254,8 @@ def open_message(state, token, message_id):
             message = request(session, '/' + message_id, format='full', fields='internalDate,threadId,payload')
         if fresh(int(message['internalDate'])):
             payload = message['payload']
-            headers = {h['name'].lower(): h['value'] for h in payload.get('headers', [])}
+            header_list = payload.get('headers', [])
+            headers = {h['name'].lower(): h['value'] for h in header_list}
             link = gmail_link(headers.get('message-id', ''), message.get('threadId', ''))
             if link:
                 pending.setdefault('sources', {})[message_id] = link
@@ -235,6 +271,13 @@ def open_message(state, token, message_id):
                 'images': [{'id': i, 'url': url, 'alt': alt}
                            for i, (url, alt) in enumerate(images.items(), 1)],
             }
+            if steam_mail(header_list) and own_steam_account(header_list):
+                apps = {}
+                for app_id, slug in STEAM_APP.findall(body):
+                    apps.setdefault(app_id, ' '.join((slug or '').split('_')))
+                pending.setdefault('steam_apps', {})[message_id] = list(apps)
+                result['steam_wishlist_account'] = True
+                result['steam_apps'] = [{'appid': int(i), 'slug': slug} for i, slug in apps.items()]
     if message_id not in pending['opened']:
         pending['opened'].append(message_id)
     save(state)
@@ -280,6 +323,11 @@ def delivery_key(record):
 def markdown(text):
     """Keep email-derived text literal in Telegram's rich Markdown parser."""
     return re.sub(r'([\\`*_{}\[\]()#+.!|~$-])', r'\\\1', escape(text, quote=False))
+
+
+def steamdb_chart(app_id):
+    # SteamDB serves its price history on the app page; cc selects the store region.
+    return f'https://steamdb.info/app/{app_id}/?cc=ua'
 
 
 def markdown_link(label, url):
@@ -328,6 +376,14 @@ def render_offers(offers, pending, state):
             raise ValueError('Include a concise English excerpt of the source offer')
         actions = [markdown_link('Redeem offer' if i == 1 else f'Redeem option {i}', link)
                    for i, link in enumerate(links, 1)]
+        steam_apps = offer.get('steam_appids', [])
+        if not isinstance(steam_apps, list):
+            raise ValueError('steam_appids must be a list')
+        known_apps = pending.get('steam_apps', {}).get(source, [])
+        for app_id in dict.fromkeys(steam_apps):
+            if type(app_id) is not int or str(app_id) not in known_apps:
+                raise ValueError('steam_appids must come from the opened message')
+            actions.append(markdown_link('SteamDB price chart (Ukraine)', steamdb_chart(app_id)))
         gmail_url = pending.get('sources', {}).get(source)
         if gmail_url:
             actions.append(markdown_link('Open in Gmail', gmail_url))

@@ -25,6 +25,15 @@ the search terms. The scan starts with one day of mail and caps catch-up at
 seven days, independently of the account selected in Emacs. Streaming offers,
 video game deals, and Keepa alerts are skipped. In-person cinema and theater
 offers remain eligible.
+
+Steam wishlist sales are the one video game exception, and only for the Steam
+accounts listed in the private `offer-scan/steam-accounts` file (one address
+per line). Steam mail forwarded from any other Steam account is dropped before
+the scan reads it. Steam addresses each mail to its account in `To`, while
+`Delivered-To` names this mailbox, so the match uses `To`. Without the file, no
+Steam mail is scanned. Each delivered Steam game links to its SteamDB page in
+the Ukraine store region for the price history chart. SteamDB blocks automated
+access, so the chart itself cannot be embedded.
 Qualifying offers go to the Telegram heart destination as rich Markdown, with
 redemption links and an original Gmail link when available. Expand the English
 details to see the offer terms and up to two relevant public product photos
