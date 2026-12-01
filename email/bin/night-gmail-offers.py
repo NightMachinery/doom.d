@@ -13,7 +13,10 @@ import math
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
+import sys
 import time
 import unicodedata
 from urllib.parse import quote, urlsplit
@@ -30,20 +33,80 @@ PHOTO_LINE = f'  ![{PHOTO_LABEL}]('
 STEAM_APP = re.compile(r'https?://store\.steampowered\.com/app/([0-9]{1,10})(?:/([^/?#\s\]]*))?', re.I)
 
 
+class GmailAuthError(RuntimeError):
+    """Gmail refused the stored sign-in; only the user can fix it."""
+
+
 def gmail():
     from google.auth.transport.requests import AuthorizedSession
     from google.oauth2.credentials import Credentials
 
     path = ROOT / 'mail/gmail/.credentials.gmailieer.json'
+    if not path.exists():
+        raise GmailAuthError('The Gmail credentials file is missing')
     return AuthorizedSession(Credentials.from_authorized_user_file(path))
 
 
 def request(session, path='', **params):
+    from google.auth.exceptions import RefreshError
+
     account = json.loads((ROOT / 'mail/gmail/.gmailieer.json').read_text())['account']
-    response = session.get(API.format(quote(account, safe='')) + path, params=params, timeout=30)
+    try:
+        response = session.get(API.format(quote(account, safe='')) + path, params=params, timeout=30)
+    except RefreshError as error:
+        raise GmailAuthError(' '.join(str(error).split())[:300]) from error
+    if response.status_code == 401:
+        raise GmailAuthError('Gmail API returned HTTP 401')
     if not response.ok:
         raise RuntimeError(f'Gmail API returned HTTP {response.status_code}')
     return response.json()
+
+
+def desk(*args, text=None):
+    command = shutil.which('agent-desk') or str(Path.home() / 'go/bin/agent-desk')
+    return subprocess.run([command, *args], input=text, capture_output=True, text=True, timeout=60)
+
+
+def desk_node():
+    run = f'scan-{dt.date.today().isoformat()}/coord'
+    desk('join', run, '--project', 'gmail-offers')
+    return run
+
+
+def alert_auth(state, error):
+    """File one blocking desk question per sign-in outage."""
+    if state.get('auth_alert'):
+        return
+    on_answer = shlex.join([sys.executable, str(Path(__file__).resolve()), 'auth-answered'])
+    body = f"""The daily Gmail offers scan cannot sign in to Gmail, so no offers are scanned until it is re-authorized.
+
+Gmail said: `{error}`
+
+To fix it, sign in again with your own Google OAuth client (Desktop app type), then answer this question:
+
+    ~/.local/share/night-gmail/night-gmail authorize -f -c <client_secret.json>
+
+The steps for making the client are in `~/doom.d/docs/email.md` (section Personal Gmail). Answering only re-arms this alert: if the next scan still cannot sign in, it asks again. When a scan gets through, it says so here.
+"""
+    node = desk_node()
+    result = desk('ask', '--blocked', '--node', node, '--on-answer', on_answer,
+                  '--title', 'Gmail offers scan cannot sign in: re-authorize Gmail', text=body)
+    if result.returncode:
+        print('agent-desk ask failed: ' + ' '.join(result.stderr.split())[:300], file=sys.stderr)
+        return
+    question = re.search(r'\bq-[0-9a-z]+\b', result.stdout)
+    state['auth_alert'] = {'question': question[0] if question else '', 'since': int(time.time())}
+    save(state)
+
+
+def auth_recovered(state):
+    alert = state.pop('auth_alert', None)
+    if not alert:
+        return
+    save(state)
+    if alert.get('question'):
+        desk('tell', '--re', alert['question'], '--title', 'Gmail offers scan can sign in again',
+             text='A scan reached Gmail again, so the daily offer scans have resumed.\n')
 
 
 def save(state):
@@ -490,6 +553,7 @@ def main():
                                   help='Deliver qualifying offers and save the checkpoint.')
     complete_cmd.add_argument('token')
     complete_cmd.add_argument('--offers', type=Path)
+    sub.add_parser('auth-answered', help='Re-arm the sign-in alert after the user answered it.')
     args = parser.parse_args()
     os.umask(0o077)
     STATE.mkdir(mode=0o700, exist_ok=True)
@@ -497,12 +561,23 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = STATE / 'state.json'
         state = json.loads(path.read_text()) if path.exists() else {}
+        if args.command == 'auth-answered':
+            # agent-desk runs this when the user answers the sign-in question.
+            state.pop('auth_alert', None)
+            save(state)
+            return
+        try:
+            if args.command == 'fetch':
+                fetch(state, args.probe)
+            elif args.command == 'open':
+                open_message(state, args.token, args.message_id)
+            else:
+                complete_scan(state, args.token, json.loads(args.offers.read_text()) if args.offers else [])
+        except GmailAuthError as error:
+            alert_auth(state, error)
+            sys.exit(f'Gmail sign-in failed: {error}')
         if args.command == 'fetch':
-            fetch(state, args.probe)
-        elif args.command == 'open':
-            open_message(state, args.token, args.message_id)
-        else:
-            complete_scan(state, args.token, json.loads(args.offers.read_text()) if args.offers else [])
+            auth_recovered(state)
 
 
 if __name__ == '__main__':
