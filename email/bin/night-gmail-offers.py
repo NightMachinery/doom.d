@@ -333,6 +333,23 @@ def body_text(part, images):
     return contents + [text]
 
 
+BODY_LIMIT = 12000
+
+
+def compact_body(text):
+    """Collapse layout whitespace and cap the length, so one opened mail fits an agent's tool output."""
+    lines, blank = [], False
+    for line in text.splitlines():
+        line = ' '.join(line.split())
+        if line or not blank:
+            lines.append(line)
+        blank = not line
+    body = '\n'.join(lines).strip()
+    if len(body) > BODY_LIMIT:
+        body = body[:BODY_LIMIT].rstrip() + '\n[Body truncated]'
+    return body
+
+
 def current_run(state, token):
     pending = state.get('pending')
     if not pending or pending['token'] != token:
@@ -368,7 +385,7 @@ def open_message(state, token, message_id):
             if link:
                 pending.setdefault('sources', {})[message_id] = link
             images = {}
-            body = '\n\n'.join(body_text(payload, images))
+            body = compact_body('\n\n'.join(body_text(payload, images)))
             pending.setdefault('images', {})[message_id] = list(images)
             result = {
                 'id': message_id,
