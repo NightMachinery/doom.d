@@ -67,3 +67,28 @@ visits no file is never trusted.  See `night/trusted-file-p'."
     (night/trusted-file-p
      (buffer-file-name (or (buffer-base-buffer buffer) buffer)))))
 ;;;
+(defun night/confirm-unless-trusted (prompt)
+  "Return non-nil if code may run here: at once in a trusted buffer,
+otherwise only if the user answers PROMPT with yes.
+See `night/trusted-buffer-p'."
+  (or (night/trusted-buffer-p)
+      (yes-or-no-p prompt)))
+
+(defun night/org-confirm-babel-evaluate-p (_lang _body)
+  "Value for `org-confirm-babel-evaluate': ask unless the buffer is trusted.
+A buffer that visits no file is not trusted, so it asks too.  Org export
+evaluates in a copy that keeps the original `buffer-file-name', so an
+export of a trusted file does not ask."
+  (not (night/trusted-buffer-p)))
+
+(defun night/org-link-elisp-confirm (prompt)
+  "Value for `org-link-elisp-confirm-function': no prompt in a trusted
+buffer, `yes-or-no-p' with PROMPT anywhere else."
+  (night/confirm-unless-trusted prompt))
+
+;; Doom sets both to nil in `+org-init-babel-h', which runs from
+;; `org-load-hook' inside org.el's own load; `after!' bodies run after it.
+(after! org
+  (setq org-confirm-babel-evaluate #'night/org-confirm-babel-evaluate-p
+        org-link-elisp-confirm-function #'night/org-link-elisp-confirm))
+;;;
