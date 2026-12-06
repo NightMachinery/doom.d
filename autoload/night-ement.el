@@ -4,4 +4,4 @@
   (interactive)
   (ement-connect
    :user-id "@fereidoon:matrix.org"
-   :uri-prefix "http://matrix.org"))
+   :uri-prefix "https://matrix.org"))
