@@ -29,6 +29,27 @@
 ;;;
 (message "TERM: %s" (getenv "TERM"))
 ;;;
+;;; TLS: fail hard on a bad certificate.
+;; Doom sets `gnutls-verify-error' to `noninteractive', so only its CLI
+;; verified certificates; an interactive or daemon session accepted any.
+;; `network-security-level' `high' also has NSM warn about weak ciphers,
+;; SHA-1 signatures and short DH primes, on top of new or changed certs.
+;; Set before anything in this config connects.
+(setq gnutls-verify-error t
+      tls-checktrust t
+      network-security-level 'high)
+
+;; Doom adds MELPA and Org to `package-archives' as http whenever
+;; `gnutls-verify-error' was nil at the moment package.el loaded. Doom
+;; installs through straight, not package.el, but make sure nothing ever
+;; fetches a package archive in cleartext.
+(with-eval-after-load 'package
+  (setq package-archives
+        (mapcar (lambda (archive)
+                  (cons (car archive)
+                        (replace-regexp-in-string "\\`http://" "https://" (cdr archive))))
+                package-archives)))
+;;;
 (require 'cl-extra)
 (require 's)
 (require 'f)
