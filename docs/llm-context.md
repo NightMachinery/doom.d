@@ -467,9 +467,7 @@ Not covered, and worth knowing about:
 
 - The upstream `ellama-command-map` on `leader .` — around seventeen
   `ellama-stream` call sites, mostly sending the region or the whole buffer.
-- gptel's context files (`gptel-add-file`): they are sent whatever buffer you
-  send from, and the policy judges only that buffer. `gptel-log-level` also
-  writes prompts to a log buffer.
+- gptel's prompt log: `gptel-log-level` writes prompts to a log buffer.
 
 gptel and chatgpt-shell themselves are covered. `gptel-send` and
 `gptel-request` (which `gptel-menu` and `gptel-rewrite` call directly), and
@@ -477,6 +475,14 @@ the chatgpt-shell functions in `night/h-llm-chatgpt-shell-entry-points` (the
 region senders, the compose buffer, flymake context, `ob-chatgpt-shell`
 blocks), go through the policy on the `buffer` scope, as Copilot does. The
 advice is installed when each package loads.
+
+So does gptel's context. A file added with `gptel-add-file` (or `gptel-add`
+in dired, or a directory added recursively) is checked when it is added, since
+it is sent with every later request whatever buffer that starts in: a file
+the policy refuses is skipped with a message, and the rest of a directory
+still goes in. Adding a buffer or region with `gptel-add` is checked the same
+way and fails with an error. Adding counts as naming what you send, so
+`confirm` rules do not ask there; only `refuse` rules apply.
 
 `whisper` is local-only — `whisper.cpp` under `~/code/misc/` — and its keymap
 is inside a `(comment …)`, so it is not a sender.

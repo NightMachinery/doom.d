@@ -946,6 +946,50 @@ judge; refusing makes it return nil, and the command sends no buffer text."
 
 (with-eval-after-load 'gptel
   (night/h-llm-advise-senders '(gptel-send gptel-request) #'night/h-llm-gptel-gate))
+
+;; gptel's context: files and buffers added with `gptel-add-file' or `gptel-add'
+;; are sent with every later request, from whatever buffer that request starts
+;; in, so the send-time gate above never sees them.  Judge them when they are
+;; added.  Adding is an explicit choice of what to send, so it counts as an
+;; explicit scope: `refuse' rules refuse, `confirm' rules do not ask.
+
+(defun night/h-llm-context-file-allowed-p (file)
+  "Non-nil if `night/llm-path-policy' lets FILE be added to gptel's context.
+A buffer already visiting FILE is judged as it is, so the mail and
+encrypted predicates see its real state; otherwise a scratch buffer that
+only carries the name stands in for it."
+  (let ((buffer (get-file-buffer file)))
+    (cond
+     (buffer
+      (night/h-llm--gate-scope :buffer buffer :scope 'buffer :label "gptel context"))
+     (t
+      (with-temp-buffer
+        (setq buffer-file-name (expand-file-name file))
+        (unwind-protect
+            (night/h-llm--gate-scope :scope 'buffer :label "gptel context")
+          ;; Cleared before the kill, so no `kill-buffer-hook' (save-place,
+          ;; recentf) records a file that was never visited.
+          (setq buffer-file-name nil)))))))
+
+(defun night/h-llm-gptel-context-file-gate (path &rest _)
+  "`:before-while' advice on gptel's file adders; refuses what the policy refuses.
+Returning nil skips just this file, so a directory added recursively
+keeps its other files."
+  (and (night/h-llm-context-file-allowed-p path) t))
+
+(defun night/h-llm-gptel-context-region-gate (buffer &rest _)
+  "`:before-while' advice on `gptel-context--add-region'.
+Signals instead of returning nil: `gptel-add' reports success right
+after the call and would hide a quiet refusal."
+  (or (night/h-llm--gate-scope :buffer buffer :scope 'buffer :label "gptel context")
+      (user-error "gptel context: %s refused by `night/llm-path-policy'"
+                  (buffer-name buffer))))
+
+(with-eval-after-load 'gptel-context
+  (night/h-llm-advise-senders '(gptel-context--add-text-file gptel-context--add-binary-file)
+                              #'night/h-llm-gptel-context-file-gate)
+  (night/h-llm-advise-senders '(gptel-context--add-region)
+                              #'night/h-llm-gptel-context-region-gate))
 (with-eval-after-load 'chatgpt-shell
   (night/h-llm-advise-senders night/h-llm-chatgpt-shell-entry-points
                               #'night/h-llm-chatgpt-shell-gate))
