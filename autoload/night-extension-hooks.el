@@ -93,7 +93,12 @@ buffer that outlived its kill would replay itself on every window change.")
 
     (cond
      ((member-ignore-case ext '("ol"))
-      (night/ol-follow))
+      ;; Following a link runs whatever it names, so only files we wrote
+      ;; may do it unasked.  See `night/trusted-file-p'.
+      (cond
+       ((night/trusted-file-p bfn) (night/ol-follow))
+       (t (message "Not auto-following %s: outside `night/trusted-roots'"
+                   (abbreviate-file-name bfn)))))
 
      ((member-ignore-case ext '("org"))
       (kill-local-variable 'org-link-descriptive)
@@ -109,8 +114,12 @@ buffer that outlived its kill would replay itself on every window change.")
       (night/org-interactive-startup)
 
       (when (s-contains? (ntag "startup") bfn)
-        ;; @securityRisk
-        (night/org-execute-startup-block))
+        ;; Runs code on open, so only under `night/trusted-roots', and never
+        ;; over TRAMP.  Anyone can name a file `x..startup..org'.
+        (cond
+         ((night/trusted-file-p bfn) (night/org-execute-startup-block))
+         (t (message "Not running the startup block of %s: outside `night/trusted-roots'"
+                     (abbreviate-file-name bfn)))))
 
       (when (s-contains? (ntag  "org-highlighter") bfn)
         (night/org-link-highlighter-hide)
