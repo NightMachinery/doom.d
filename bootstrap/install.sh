@@ -13,7 +13,7 @@
 #:   DOOMDIR           where this config lives         (default ~/doom.d)
 #:   DOOMLOCALDIR      package tree + generated files  (default doom's own)
 #:   NIGHT_DOOM_REF    doomemacs revision to pin       (default below)
-#:   NIGHT_DOOM_NO_LOCKFILE=y   skip the version lockfile
+#:   NIGHT_DOOM_NO_LOCKFILE=y   skip the version lockfile (it is applied by default)
 #:
 #: See README.org in this directory for why each step is the way it is.
 
@@ -155,37 +155,40 @@ log "doom sync"
 #: --- pin package versions (reproducibility layer) ---
 #: See README.org: packages.el `:pin' is for *constraints*; this lockfile is
 #: for *reproducibility*, and is generated, never hand-edited.
-#: @warn Opt-*in*, not opt-out. Thawing implies `doom sync --rebuild', and a
-#: rebuild deletes and recreates every build directory. On an NFS home that
-#: is genuinely destructive: deleting a file another process still holds open
-#: leaves a silly-rename .nfsXXXX entry, `delete-directory' then fails with
-#: "Directory not empty", and the package is left with neither its old build
-#: nor a new one. That is exactly how this tree lost straight/repos/zmq --
-#: after which `doom sync' reported "jupyter is up-to-date" from its build
-#: cache while Doom failed to boot on (file-missing ... zmq).
 #:
-#: The benefit here is also smaller than it looks: measured on beta, 236 of
-#: 236 comparable packages already matched the lockfile exactly, because Doom
-#: pins its own package set. So the default is off, and you turn it on
-#: deliberately, on a host you can afford to have offline.
-lockfile="${DOOMDIR}/bootstrap/straight-versions.el"
-if [ "${NIGHT_DOOM_LOCKFILE:-n}" != y ] ; then
-    log "not thawing the version lockfile (set NIGHT_DOOM_LOCKFILE=y to opt in)"
-elif [ -f "${lockfile}" ] && [ -n "${DOOMLOCALDIR:-}" ] ; then
-    versions_dir="${DOOMLOCALDIR}/straight/versions"
-    mkdir -p "${versions_dir}"
-    cp "${lockfile}" "${versions_dir}/default.el"
+#: On by default, so every machine runs the package commits that were
+#: reviewed when the lockfile was committed, rather than whatever upstream
+#: (or an EmacsWiki mirror) held on the day it last synced. Opt out with
+#: NIGHT_DOOM_NO_LOCKFILE=y.
+#:
+#: Thaw must come *after* sync: it checks out revisions in straight/repos/,
+#: which do not exist until sync has cloned them.
+#:
+#: @warn The rebuild that follows a thaw deletes and recreates every build
+#: directory. On an NFS home that is genuinely destructive: deleting a file
+#: another process still holds open leaves a silly-rename .nfsXXXX entry,
+#: `delete-directory' then fails with "Directory not empty", and the package
+#: is left with neither its old build nor a new one. That is exactly how one
+#: tree lost straight/repos/zmq. So rebuild *only when the thaw moved
+#: a package*: usually none moves (236 of 236 comparable packages matched on
+#: beta, 510 of 510 on mb2 in 2026-12, because Doom pins its own package set),
+#: and then this step rebuilds nothing. On a shared-home host you cannot
+#: afford to have offline, set NIGHT_DOOM_NO_LOCKFILE=y and thaw by hand.
+if [ "${NIGHT_DOOM_NO_LOCKFILE:-n}" = y ] ; then
+    log "not thawing the version lockfile (NIGHT_DOOM_NO_LOCKFILE=y)"
+else
     log "thawing package versions from the lockfile"
-    #: Thaw must come *after* sync: it checks out revisions in
-    #: straight/repos/, which do not exist until sync has cloned them.
-    "${DOOM_EMACS_DIR}/bin/doom" sync < /dev/null >/dev/null 2>&1 || true
-    emacs --batch --eval "(progn (require 'straight nil t) (when (fboundp 'straight-thaw-versions) (straight-thaw-versions)))" \
-        >/dev/null 2>&1 || warn "straight-thaw-versions unavailable in batch; run it from inside Emacs"
-    #: Byte-code must match the sources we just checked out, or you get stale
-    #: .elc referencing files that no longer exist (file-missing ...el.gz).
-    night_prepare_rebuild
-    log "rebuilding against the pinned sources"
-    "${DOOM_EMACS_DIR}/bin/doom" sync --rebuild < /dev/null || warn "rebuild reported an error"
+    thawed="$(DOOMDIR="${DOOMDIR}" DOOM_EMACS_DIR="${DOOM_EMACS_DIR}" \
+                  sh "${DOOMDIR}/bootstrap/lockfile-thaw.sh")" \
+        || warn "lockfile thaw reported an error"
+    if [ -n "${thawed}" ] ; then
+        #: Byte-code must match the sources we just checked out, or you get
+        #: stale .elc referencing files that no longer exist (file-missing
+        #: ...el.gz).
+        night_prepare_rebuild
+        log "rebuilding against the pinned sources"
+        "${DOOM_EMACS_DIR}/bin/doom" sync --rebuild < /dev/null || warn "rebuild reported an error"
+    fi
 fi
 
 [ -n "${DOOMLOCALDIR:-}" ] && \

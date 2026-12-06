@@ -36,8 +36,37 @@ So:
   machine consumes it read-only. Because it is a file in git rather than
   shared mutable state, two machines regenerating produces an ordinary git
   conflict --- visible and resolvable --- not silent drift.
-- Upgrading is therefore: freeze on the laptop, commit, read the diff, and let
-  the others pull.
+- *Applied by default.* =install.sh= thaws it after every sync unless
+  =NIGHT_DOOM_NO_LOCKFILE=y=, through [[file:lockfile-thaw.sh][lockfile-thaw.sh]], and rebuilds only
+  when a package actually moved. The point is security as much as
+  reproducibility: a machine runs the package commits someone reviewed, not
+  whatever upstream (or the EmacsWiki mirror behind =dired+=) held on the
+  day it happened to sync.
+
+** Updating the lockfile: freeze, diff, review, commit
+
+On the laptop, after =doom upgrade= or =doom sync -u= has moved packages and
+Emacs still starts cleanly:
+
+1. *Freeze.* =M-x straight-freeze-versions= writes
+   =~/.emacs.d/.local/straight/versions/default.el=. Copy it over
+   [[file:straight-versions.el][straight-versions.el]], keeping the header comment.
+2. *Diff.* =git diff bootstrap/straight-versions.el= lists every package that
+   moved, as old and new commit.
+3. *Review.* For each moved package, read what changed:
+   =git -C ~/.emacs.d/.local/straight/repos/PKG log --stat OLD..NEW=. Read the
+   full diff for packages that load at startup, come from mirrors or personal
+   forks, or run programs (=dired+=, =copilot=, the LLM clients,
+   =pdf-tools=), looking for new network calls, process launches, =eval= of
+   fetched text, or obfuscated strings. A package that also carries a =:pin=
+   in =packages.el= moves only when you edit that pin.
+4. *Commit* the lockfile with a message naming the packages you read.
+
+Then the other machines pull, and apply it with
+=sh ~/doom.d/bootstrap/lockfile-thaw.sh= followed by =doom sync=. Run the
+script with =--dry-run= first to see what would move: it prints each package
+whose checkout differs from the lockfile, and warns about packages cloned
+since the last freeze, which float until the next one.
 
 ** Layer 2: =:pin= in =packages.el= (constraints)
 
