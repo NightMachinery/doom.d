@@ -8,6 +8,9 @@ See [[file:docs/projectile.md][Projectile configuration and search limitations]]
 =Option+Shift+2= (=M-@=) inserts =€= in Evil insert and normal states.
 See [[file:docs/keyboard-shortcuts.md][Keyboard shortcuts]] for behavior and layout details.
 
+* Installing and security defaults
+=sh ~/doom.d/bootstrap/install.sh= installs this config from nothing. Package versions come from a reviewed lockfile, files outside [help:night/trusted-roots] cannot run code when opened, and TLS failures are errors. See [[file:bootstrap/README.org::*Security hardening][Security hardening]] for what to check on a new machine.
+
 * Dependencies
 ** =ugrep=
 ** =fd=

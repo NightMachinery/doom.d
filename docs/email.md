@@ -428,7 +428,11 @@ of shr, the browser-like renderer notmuch uses by default.
   it here: it works by refontifying, and a notmuch buffer has no Org
   font-lock.
 - If pandoc is missing or fails, or the part is over
-  `night/notmuch-html-org-max-size`, shr renders it as before.
+  `night/notmuch-html-org-max-size`, shr renders it as before. Its links get
+  the same rule: in any mail buffer, `browse-url` (and shr's prefix-argument
+  path to the secondary browser) refuses every scheme but `http`, `https`
+  and `mailto`, so a `file:` or `man:` link in HTML mail does nothing
+  (`night/h-mail-browse-url-guard`).
 - Of a multipart/alternative message, the HTML is shown rather than the plain
   text (`notmuch-multipart/alternative-discouraged` is `("text/plain")`). The
   plain part is still a button away.

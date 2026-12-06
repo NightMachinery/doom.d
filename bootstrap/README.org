@@ -15,6 +15,43 @@ sh ~/doom.d/bootstrap/install.sh
 Honours =DOOMDIR=, =DOOMLOCALDIR=, =NIGHT_DOOM_REF=, and
 =NIGHT_DOOM_NO_LOCKFILE=y=.
 
+* Security hardening
+
+@Opus5.5 [2026-12-06 Sun]
+
+What a fresh install gets, and what to check by hand afterwards.
+
+- *Package lockfile, on by default.* =install.sh= checks every package out at
+  the commit in [[file:straight-versions.el][straight-versions.el]] (see Layer 1 below). Opt out with
+  =NIGHT_DOOM_NO_LOCKFILE=y=. Check with
+  =sh ~/doom.d/bootstrap/lockfile-thaw.sh --dry-run=: it should report no
+  package that would move.
+- *Trusted roots.* Opening a =.ol= shortcut or a =..startup..= Org file runs
+  code only under =night/trusted-roots= (default =~/notes=, =~/doom.d=,
+  =~/scripts=), never over TRAMP, and an =.ol= file never follows =elisp:=,
+  =shell:=, =babel-run:= or =open:=-style links. Babel blocks, =elisp:= links
+  and =babel-run:= links run without a prompt only in files under those
+  roots. If a machine keeps its notes elsewhere, customize
+  =night/trusted-roots= there (an entry must be an absolute path).
+- *TLS.* =config.el= sets =gnutls-verify-error= to =t= and
+  =network-security-level= to =high=, so a bad certificate is an error, not
+  a warning. If something fails with a certificate error, fix the
+  certificate or the host's trust store rather than turning these off.
+- *LLM senders.* =night/llm-path-policy= gates gptel and chatgpt-shell as
+  well as Copilot, ellama and FIM, and refuses key and credential files
+  (=~/.ssh/=, =~/.gnupg/=, =~/.aws/=, =*.pem=, =*.env=, Doom's envvar file).
+- *Mail links.* Links in notmuch buffers open only for =http=, =https= and
+  =mailto=, including in the shr fallback.
+- *Doom's envvar file.* If you ever run =doom env=, the file it writes holds
+  your shell's environment, tokens included. Keep it and its directory
+  private:
+  #+begin_src sh :eval never
+  chmod 700 ~/.emacs.d
+  chmod 600 ~/.emacs.d/.local/env
+  #+end_src
+  =install.sh= passes =--no-env=, so a fresh install has no such file until
+  you create one.
+
 * Version policy: two layers, so intent survives
 
 A pin can mean two unrelated things, and conflating them is what makes a
