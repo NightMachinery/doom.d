@@ -125,9 +125,9 @@ fi
 
 ##
 #: --- submodules this config actually loads ---
-#: Only the ones night-loader.el references. `radian' and `emacswiki' are
-#: deliberately skipped: neither is loaded, and emacswiki's .gitmodules URL
-#: uses the git:// protocol, which GitHub disabled in 2022.
+#: The ones night-loader.el references. (The unused `radian' and `emacswiki'
+#: entries, the latter on the unauthenticated git:// protocol, are gone from
+#: .gitmodules.)
 if [ -d "${DOOMDIR}/.git" ] ; then
     ( cd "${DOOMDIR}" && git submodule update --init --depth 1 \
         gitmodules/fzf.el \
