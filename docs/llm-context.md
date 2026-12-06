@@ -302,10 +302,16 @@ buffer, whether any of them may run at all. Its default:
 
     ((encrypted                  . refuse)
      ("/\\.keys/"                . refuse)
-     ("/\\.privateShell\\Z"      . refuse)
+     ("/\\.privateShell(/|\\Z)"  . refuse)
      ("/\\.authinfo(\\.gpg)?\\Z" . refuse)
      ("/\\.netrc\\Z"             . refuse)
      ("/\\.ssh/"                 . refuse)
+     ("/\\.gnupg/"               . refuse)
+     ("/\\.aws/"                 . refuse)
+     ("/\\.local/env\\Z"         . refuse)
+     ("\\.env\\Z"                . refuse)
+     ("/\\.env\\.[^/]*\\Z"       . refuse)
+     ("\\.pem\\Z"                . refuse)
      ("/\\.[^/]*_pass\\Z"        . refuse)
      ("/\\.config/night-mail/"   . refuse)
      ("\\A(/Users|/home)/[^/]+/Mail/" . refuse)
@@ -461,10 +467,16 @@ Not covered, and worth knowing about:
 
 - The upstream `ellama-command-map` on `leader .` — around seventeen
   `ellama-stream` call sites, mostly sending the region or the whole buffer.
-- gptel (`autoload/night-gptel.el`), where `gptel-org-branching-context` sends
-  the Org ancestry of point and `gptel-log-level` writes prompts to a log
-  buffer.
-- chatgpt-shell and its `ob-chatgpt-shell` babel blocks.
+- gptel's context files (`gptel-add-file`): they are sent whatever buffer you
+  send from, and the policy judges only that buffer. `gptel-log-level` also
+  writes prompts to a log buffer.
+
+gptel and chatgpt-shell themselves are covered. `gptel-send` and
+`gptel-request` (which `gptel-menu` and `gptel-rewrite` call directly), and
+the chatgpt-shell functions in `night/h-llm-chatgpt-shell-entry-points` (the
+region senders, the compose buffer, flymake context, `ob-chatgpt-shell`
+blocks), go through the policy on the `buffer` scope, as Copilot does. The
+advice is installed when each package loads.
 
 `whisper` is local-only — `whisper.cpp` under `~/code/misc/` — and its keymap
 is inside a `(comment …)`, so it is not a sender.

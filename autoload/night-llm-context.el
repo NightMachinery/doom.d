@@ -292,10 +292,17 @@ silence is the one failure this whole mechanism exists to prevent."
 (defcustom night/llm-path-policy
   '((encrypted                  . refuse)
     ("/\\.keys/"                . refuse)
-    ("/\\.privateShell\\Z"      . refuse)
+    ("/\\.privateShell(/|\\Z)"  . refuse)
     ("/\\.authinfo(\\.gpg)?\\Z" . refuse)
     ("/\\.netrc\\Z"             . refuse)
     ("/\\.ssh/"                 . refuse)
+    ("/\\.gnupg/"               . refuse)
+    ("/\\.aws/"                 . refuse)
+    ;; Doom's envvar file, a snapshot of the shell's environment, tokens too.
+    ("/\\.local/env\\Z"         . refuse)
+    ("\\.env\\Z"                . refuse)
+    ("/\\.env\\.[^/]*\\Z"       . refuse)
+    ("\\.pem\\Z"                . refuse)
     ;; Mail is other people's words, and the account's secrets sit next to
     ;; it. See docs/email.md.
     ("/\\.[^/]*_pass\\Z"        . refuse)
@@ -890,4 +897,60 @@ reports when a scope fails to resolve."
 ;; If an old name ever turns up in a stale byte-compiled file or a saved
 ;; customization, it will now error rather than resolve quietly, which is the
 ;; behaviour wanted here.
+;;; gptel and chatgpt-shell
+;; Neither has a hook the policy could hang off, so their entry points are
+;; advised: each reads the current buffer (region, buffer up to point, or the
+;; lines around a flymake diagnostic) before anything leaves.  They are judged
+;; like Copilot, on `buffer', the widest thing they may send; a buffer that
+;; visits no file (the chat buffers themselves) matches no PCRE rule and goes
+;; through untouched.
+
+(defvar night/h-llm-chatgpt-shell-entry-points
+  '(chatgpt-shell-send-to-buffer          ; send-region, describe-code, prompt, ...
+    chatgpt-shell--region                 ; quick-insert, proofread, compose
+    chatgpt-shell--flymake-context
+    chatgpt-shell-prompt-compose-show-buffer
+    chatgpt-shell-request-and-insert-response
+    chatgpt-shell-proofread-paragraph-or-region
+    org-babel-execute:chatgpt-shell)
+  "chatgpt-shell functions that read the current buffer and send it.")
+
+(defun night/h-llm-gptel-gate (&rest _)
+  "`:before-while' advice on gptel's senders; see `night/llm-path-policy'.
+On `gptel-send' and also on `gptel-request', which `gptel-menu' and
+`gptel-rewrite' call directly.  A `confirm' answered once covers both."
+  (and (night/h-llm--gate-scope :label "gptel" :scopes '(buffer)) t))
+
+(defun night/h-llm-chatgpt-shell-gate (&rest _)
+  "`:before-while' advice on `night/h-llm-chatgpt-shell-entry-points'."
+  (and (night/h-llm--gate-scope :label "chatgpt-shell" :scopes '(buffer)) t))
+
+(defun night/h-llm-chatgpt-shell-region-gate (&rest _)
+  "Like `night/h-llm-chatgpt-shell-gate', but only with an active region.
+`chatgpt-shell--region' returns nil without one, so there is nothing to
+judge; refusing makes it return nil, and the command sends no buffer text."
+  (or (not (region-active-p))
+      (night/h-llm-chatgpt-shell-gate)))
+
+;; Installed once each feature loads, not before: advising an undefined
+;; function makes it `fboundp', and Org's babel lazy loader skips loading
+;; ob-LANG when `org-babel-execute:LANG' is already `fboundp'.
+(defun night/h-llm-advise-senders (fns gate)
+  "Add GATE as `:before-while' advice to each of FNS that is defined."
+  (dolist (fn fns)
+    (when (fboundp fn)
+      (advice-add fn :before-while
+                  (cond
+                   ((eq fn 'chatgpt-shell--region) #'night/h-llm-chatgpt-shell-region-gate)
+                   (t gate))))))
+
+(with-eval-after-load 'gptel
+  (night/h-llm-advise-senders '(gptel-send gptel-request) #'night/h-llm-gptel-gate))
+(with-eval-after-load 'chatgpt-shell
+  (night/h-llm-advise-senders night/h-llm-chatgpt-shell-entry-points
+                              #'night/h-llm-chatgpt-shell-gate))
+(with-eval-after-load 'ob-chatgpt-shell
+  (night/h-llm-advise-senders '(org-babel-execute:chatgpt-shell)
+                              #'night/h-llm-chatgpt-shell-gate))
+
 (provide 'night-llm-context)
