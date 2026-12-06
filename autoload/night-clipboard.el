@@ -162,6 +162,57 @@ the region exactly as it appears in the buffer."
   (let ((night/advice-kill-new-unescape-org-enabled-p nil))
     (kill-region (region-beginning) (region-end))))
 
+(defcustom night/clipboard-remote-port nil
+  "TCP port on 127.0.0.1 for the old remote-clipboard route, or nil.
+
+Mirrors `copy_port' in pbcopy-remote (~/scripts, clipboard/remote.zsh):
+when this, or failing it the environment variable copy_port, is set,
+kills go to that port; otherwise they go only to the forwarded unix
+socket (see `night/clipboard-remote-socket').  There is no automatic TCP
+fallback: once no ssh session forwards the port, any local user could
+listen there and collect every kill."
+  :type '(choice (const :tag "Unix socket only" nil) integer string)
+  :group 'night)
+
+(defvar night/h-clipboard-remote-warned nil
+  "Non-nil once the missing-socket message has been shown.
+Reset when a socket is found again, so each lapse is reported once rather
+than on every kill.")
+
+(defun night/clipboard-remote-socket ()
+  "Return the clipboard socket an ssh RemoteForward provides, or nil.
+${NIGHT_SOCKETS_DIR:-~/.local/state}/clipboard/remote.sock, as
+`h-clipboard-remote-socket' in ~/scripts computes it."
+  (let* ((dir (or (night/getenv-nonempty "NIGHT_SOCKETS_DIR")
+                  (expand-file-name "~/.local/state")))
+         (sock (expand-file-name "clipboard/remote.sock" dir))
+         (attrs (file-attributes sock)))
+    (and attrs
+         (string-prefix-p "s" (file-attribute-modes attrs))
+         sock)))
+
+(defun night/clipboard-send-remote (text)
+  "Send TEXT to the clipboard of the machine we came from over ssh.
+The same route as pbcopy-remote: the forwarded unix socket, or TCP only
+when `night/clipboard-remote-port' (or copy_port) says so.  With
+neither, do nothing and say so once."
+  (let* ((port (or night/clipboard-remote-port
+                   (night/getenv-nonempty "copy_port")))
+         (sock (and (not port) (night/clipboard-remote-socket)))
+         (address (cond
+                   (port (format "TCP:127.0.0.1:%s" port))
+                   (sock (concat "UNIX-CONNECT:" sock)))))
+    (cond
+     (address
+      (setq night/h-clipboard-remote-warned nil)
+      (night/call-process-async
+       :command (list "socat" "-" address)
+       :callback (lambda (_stdout _exitcode _stderr))
+       :stdin-text text))
+     ((not night/h-clipboard-remote-warned)
+      (setq night/h-clipboard-remote-warned t)
+      (message "Remote clipboard: no forwarded remote.sock; not sending kills (set `night/clipboard-remote-port' for the TCP route)")))))
+
 (defun night/h-kill-skip-whitespace (orig-fn string &rest args)
   "an advice around `kill-new' to skip whitespace-only kills. @warn This can break some assumptions."
   (cond
@@ -215,11 +266,7 @@ the region exactly as it appears in the buffer."
           (apply orig-fn string args))
         (when (and (night/ssh-p) (not (night/mobile-clipboard-frame-p)))
           ;; could have used [help:interprogram-cut-function]
-          (night/call-process-async
-           :command '("socat" "-" "TCP:127.0.0.1:6030")
-           :callback (lambda (stdout exitcode stderr)
-                       )
-           :stdin-text string-raw))))
+          (night/clipboard-send-remote string-raw))))
      (t
       ;; (message "skipped whitespace kill: %s" string-raw)
       (message "skipped whitespace kill")
