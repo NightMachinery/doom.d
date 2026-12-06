@@ -176,6 +176,7 @@
  ("embrace.el" . "c7e748603151d7d91c237fd2d9cdf56e9f3b1ea8")
  ("ement.el" . "57ac20036e6b3574512188dfd10f0a9432348a5c")
  ("emmet-mode" . "322d3bb112fced57d63b44863357f7a0b7eee1e3")
+ ("engrave-faces" . "031e18c1261165cf462d18da403d67d0fcbf0d89")
  ("enlive" . "604a8ca272b6889f114e2b5a13adb5b1dc4bae86")
  ("epl" . "78ab7a85c08222cd15582a298a364774e3282ce6")
  ("eredis" . "bc86b9f63a3e7a5eb263875030d0e15d6f5f6e37")

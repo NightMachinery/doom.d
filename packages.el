@@ -282,6 +282,10 @@
 
 (package! org-reveal)
 (package! org-tree-slide :pin "d6529bc2df727d09014e0e56abf4f15a8e8fc20f")
+;; Org's `engraved' source-block backend for LaTeX export (autoload/org/night-latex.el),
+;; which replaced minted so exports need no -shell-escape. From GNU ELPA's
+;; emacs-straight mirror; 031e18c is its 2024-07-16 "Update engrave-faces".
+(package! engrave-faces :pin "031e18c1261165cf462d18da403d67d0fcbf0d89")
 
 
 (package! company-try-hard)

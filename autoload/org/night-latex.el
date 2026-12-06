@@ -187,16 +187,21 @@ makes the command idempotent."
 
   (defun night/latex-syntax-highlighting-enable ()
     (interactive)
-    (setq org-latex-listings 'minted)
-
-    (setq org-latex-custom-lang-environments
-          '(
-            (emacs-lisp "common-lispcode")))
-
-    (setq org-latex-minted-options
-          '(("frame" "lines")
-            ("fontsize" "\\scriptsize")
-            ("linenos" "")))
+    ;; engraved, not minted: minted runs Pygments through \write18, so every
+    ;; export needed -shell-escape, which also lets any document being
+    ;; compiled run shell commands. engrave-faces fontifies the code in Emacs
+    ;; and emits plain LaTeX (fvextra + tcolorbox). `org-latex-listings' is
+    ;; the pre-9.6 name of this variable.
+    (setq org-latex-src-block-backend 'engraved)
+    ;; The old minted options, translated: line numbers and \scriptsize. The
+    ;; tcolorbox that Org wraps engraved code in replaces minted's frame=lines.
+    ;; After ox-latex, whose defcustom holds the defaults this extends.
+    (with-eval-after-load 'ox-latex
+      (setq org-latex-engraved-options
+            (append '(("numbers" . "left")
+                      ("fontsize" . "\\scriptsize"))
+                    (cl-remove-if (lambda (opt) (member (car opt) '("numbers" "fontsize")))
+                                  org-latex-engraved-options))))
 
     (setq org-latex-to-pdf-process
 ;;;
@@ -214,7 +219,8 @@ makes the command idempotent."
           )
     ;; `org-latex-to-pdf-process' was probably deprecated.
     (setq org-latex-pdf-process org-latex-to-pdf-process)
-    ;; -shell-escape  Enable the \write18{command} construct. The command can be any shell  command. This construct is normally disallowed for security reasons.
+    ;; -shell-escape (\write18) is deliberately absent: see above, and
+    ;; `h-latex-shell-escape-opts' in ~/scripts.
     )
   (night/latex-syntax-highlighting-enable)
   )
