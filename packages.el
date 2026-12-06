@@ -292,7 +292,12 @@
 (package! bug-hunter)
 (package! telega)
 (package! disk-usage)
-(package! dired+)
+;; CONSTRAINT (security, not compatibility): dired+ comes from emacsmirror's
+;; copy of EmacsWiki, where anyone can edit a page without an account, and it
+;; is required at startup (autoload/night-dired.el). So it never floats: move
+;; this pin only after reading the diff between the old and new commit.
+;; bc49d62 is 2025.08.21, the commit straight-versions.el records.
+(package! dired+ :pin "bc49d6283f89b80d32bdb47d52ff6c3302b61564")
 (package! poporg)
 
 (package! memoize)
