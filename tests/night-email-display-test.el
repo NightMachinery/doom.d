@@ -80,4 +80,23 @@
     (search-forward "Sign")
     (should (equal (night/h-link-hint-mail-url-at-point) "https://example.org/a_b?x=1"))))
 
+(require (quote browse-url))
+(ert-deftest night-mail-browse-url-refuses-non-web-schemes-only-in-mail ()
+  (let ((opened nil) (in-mail t))
+    (cl-letf (((symbol-function 'night/h-llm-mail-read-p) (lambda (_) in-mail)))
+      (dolist (url '("https://example.org" "HTTP://example.org" "mailto:a@example.org"))
+        (should (night/h-mail-browse-url-guard url)))
+      (dolist (url '("man:ls" "file:///etc/passwd" "elisp:(ignore)" " https://x" "javascript:x" nil))
+        (should-not (night/h-mail-browse-url-guard url)))
+      (setq in-mail nil)
+      (should (night/h-mail-browse-url-guard "man:ls"))
+      ;; The shr prefix-argument path calls the secondary browser directly.
+      (setq in-mail t)
+      (let ((browse-url-secondary-browser-function (lambda (url &rest _) (push url opened))))
+        (night/h-mail-shr-browse-url-a
+         (lambda (&rest _)
+           (funcall browse-url-secondary-browser-function "man:ls")
+           (funcall browse-url-secondary-browser-function "https://example.org"))))
+      (should (equal opened '("https://example.org"))))))
+
 (ert-run-tests-batch-and-exit)

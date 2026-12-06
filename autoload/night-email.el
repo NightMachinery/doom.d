@@ -274,12 +274,52 @@ The LLM policy refuses such buffers like notmuch's; see
                         (concat "--lua-filter=" filter))))
           (and (eql status 0) (buffer-string)))))))
 
+(declare-function night/h-llm-mail-read-p "night-llm-context")
+(defvar browse-url-secondary-browser-function)
+
+(defun night/h-mail-url-allowed-p (url)
+  "Non-nil if URL is a web or mailto link, the only kinds mail may open."
+  (and (stringp url)
+       (let ((case-fold-search t))
+         (string-match-p "\\`\\(https?\\|mailto\\):" url))
+       t))
+
 (defun night/h-mail-follow-url (url)
   "Open URL if it is a web or mailto link; show any other kind instead.
 Mail is untrusted, so an `elisp:' or `shell:' link must never run."
   (cond
-   ((string-match-p "\\`\\(https?\\|mailto\\):" url) (browse-url url))
+   ((night/h-mail-url-allowed-p url) (browse-url url))
    (t (message "Not following this link: %s" url))))
+
+(defun night/h-mail-browse-url-guard (url &rest _)
+  "`:before-while' advice on `browse-url': refuse non-web links in mail.
+
+In a buffer showing mail (see `night/h-llm-mail-read-p'), only http,
+https and mailto URLs get through.  This is what covers the shr
+fallback, used for HTML over `night/notmuch-html-org-max-size' or when
+pandoc fails, whose links otherwise reach `browse-url' with any scheme:
+`file:', or `man:', which Emacs 29 hands to a shell.  Everywhere else
+it lets every URL through."
+  (cond
+   ((not (night/h-llm-mail-read-p (current-buffer))) t)
+   ((night/h-mail-url-allowed-p url) t)
+   (t (message "Not following this link from mail: %s" url)
+      nil)))
+
+(defun night/h-mail-shr-browse-url-a (orig &rest args)
+  "Around `shr-browse-url': also guard its secondary-browser path in mail.
+With a prefix argument, `shr-browse-url' calls
+`browse-url-secondary-browser-function' directly, bypassing `browse-url'
+and so `night/h-mail-browse-url-guard'."
+  (cond
+   ((night/h-llm-mail-read-p (current-buffer))
+    (let* ((secondary browse-url-secondary-browser-function)
+           (browse-url-secondary-browser-function
+            (lambda (url &rest rest)
+              (when (night/h-mail-browse-url-guard url)
+                (apply secondary url rest)))))
+      (apply orig args)))
+   (t (apply orig args))))
 
 (defun night/h-org-fontify-for-display (org)
   "Return ORG as fontified text with its bracket links turned into buttons.
@@ -665,6 +705,8 @@ server. Returns t."
   (advice-remove 'notmuch-show-command-hook #'night/h-mail-dismiss-open-notification)
   (advice-add 'notmuch-show-command-hook :after #'night/h-mail-dismiss-visible-notifications)
   (advice-add 'notmuch-show-insert-part-text/html :around #'night/h-notmuch-show-html)
+  (advice-add 'browse-url :before-while #'night/h-mail-browse-url-guard)
+  (advice-add 'shr-browse-url :around #'night/h-mail-shr-browse-url-a)
   (advice-add 'notmuch-search-append-result :around #'night/h-notmuch-search-hold-result)
   (advice-add 'notmuch-search-process-sentinel :before #'night/h-notmuch-search-release-results)
   (add-hook 'notmuch-after-tag-hook #'night/h-notmuch-redraw-parent-line)
