@@ -810,6 +810,7 @@ server. Returns t."
 
   (map! :map message-mode-map
         :localleader
+        :desc "Attach file" "a" #'mml-attach-file
         :desc "HTML from Org markup" "h" #'org-mime-htmlize
         :desc "Edit body in Org" "e" #'org-mime-edit-mail-in-org-mode))
 

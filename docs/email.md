@@ -373,9 +373,11 @@ Email uninstall removes only the LaunchAgent, preserving apps and settings.
   localleader `h` switches HTML between Org and shr, `l` toggles links
   between `[[url][text]]` and just the text, and `o` opens the message's
   HTML as an Org buffer.
-- Composing is plain text. In a message, localleader `h` (`org-mime-htmlize`)
-  turns Org markup in the body into an HTML part, and localleader `e` edits
-  the body in an Org buffer.
+- Composing is plain text. In a message, localleader `a` (or `C-c C-a`,
+  `mml-attach-file`) inserts an MML attachment tag, localleader `h`
+  (`org-mime-htmlize`) turns Org markup in the body into an HTML part, and
+  localleader `e` edits the body in an Org buffer. Attach files after running
+  `org-mime-htmlize` so the tag stays outside the alternative block.
 - `org-store-link` on a message gives a `notmuch:id:` link (from
   `ol-notmuch`). The capture template "e" files a TODO with the subject,
   sender and link under "Email" in the notes inbox.
