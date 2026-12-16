@@ -1,5 +1,10 @@
 # Open a document’s PDF
 
+Open a local PDF with the file picker, press `RET` in Dired, or follow an Org
+`file:` or `zf:` link to send it to `zopen`. Use `C-u C-c C-o` on an Org link
+to open the PDF in Emacs instead. Remote files and background buffer visits
+stay in Emacs.
+
 Run `M-x night/open-corresponding-pdf` from a file buffer. In Org, the command
 first checks the whole-file PDF export path, including any path set by
 `#+EXPORT_FILE_NAME:`. It then checks beside the source file, for example

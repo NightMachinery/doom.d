@@ -80,6 +80,7 @@ Create a helper function `night/z-var-get` which, when brish is available (`nigh
 
 * Notes
 ** Open a document's PDF
+*** Opening a local PDF from the file picker, Dired, or an Org file link uses =zopen=. Use =C-u C-c C-o= on an Org link to read it in Emacs.
 *** =M-x night/open-corresponding-pdf= opens the current document's existing PDF with =zopen=. In Org it honors =#+EXPORT_FILE_NAME:= and falls back to a same-named PDF next to the source file. See [[file:docs/org-corresponding-pdf.md][PDF lookup and Org links]].
 ** Bookmarks
 *** =SPC b m= saves a file bookmark without a position. Use =C-u SPC b m= or =M-x night/bookmark-set-with-position= to save the current location. See [[file:docs/bookmarks.md][bookmark behavior]].

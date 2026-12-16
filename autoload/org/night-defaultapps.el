@@ -5,7 +5,7 @@
                        (directory . emacs)
                        ;; ("\\.mm\\'" . default)
                        ;; ("\\.x?html?\\'" . default)
-                       ("pdf" . default)
+                       ("pdf" . night/org-link-zopen-follow)
                        (t . emacs)
                        )))
 ;;

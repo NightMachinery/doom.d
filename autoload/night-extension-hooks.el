@@ -14,6 +14,29 @@ Use this to stop the audio files being played by org-mode links."
 (after! (ivy counsel)
   (setq counsel-find-file-speedup-remote nil))
 
+(declare-function night/org-link-zopen-follow "night-org-links-open" (path arg))
+
+(defun night/h-zopen-pdf (file &rest _args)
+  "Open an existing local PDF before Emacs reads it into a buffer.
+Keep programmatic visits (including Org's explicit in-Emacs override)
+intact.  File pickers and Dired call `find-file' noninteractively."
+  (when (and (string-suffix-p ".pdf" file t)
+             (or (called-interactively-p 'any)
+                 (memq this-command
+                       '(dired-find-file dired-find-file-other-window
+                         dired-mouse-find-file counsel-find-file
+                         counsel-projectile-find-file +ivy/projectile-find-file
+                         projectile-find-file))))
+    (let ((path (expand-file-name file)))
+      (when (and (not (file-remote-p path))
+                 (file-regular-p path)
+                 (file-readable-p path))
+        (night/org-link-zopen-follow path nil)
+        t))))
+
+(dolist (command '(find-file find-file-other-window find-file-other-frame find-file-other-tab))
+  (advice-add command :before-until #'night/h-zopen-pdf))
+
 (add-hook 'find-file-hook #'night/file-extension-actions)
 (add-hook 'window-configuration-change-hook #'night/file-extension-actions2)
 ;; @upstreamBug https://emacs.stackexchange.com/questions/14567/find-file-hook-but-only-if-file-is-selected
