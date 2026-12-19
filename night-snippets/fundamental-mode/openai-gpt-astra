@@ -1,0 +1,7 @@
+# -*- mode: snippet -*-
+# name: openai-gpt-astra
+# key: astra
+# uuid: astra
+# type: command
+# --
+(night/yas-expand-model-tag "Astra6.3")
