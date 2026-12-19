@@ -719,7 +719,9 @@ def render_offers(offers, pending, state):
         gmail_url = pending.get('sources', {}).get(source)
         if gmail_url:
             actions.append(markdown_link('Open in Gmail', gmail_url))
-        lines = [f'  - **Discount:** {discount}' + (f' ({markdown(value)})' if value else '')]
+        scope = field(offer, 'offer_scope')
+        lines = [f'  - **Offer:** {markdown(scope)}'] if scope else []
+        lines.append(f'  - **Discount:** {discount}' + (f' ({markdown(value)})' if value else ''))
         if code:
             lines.append(f'  - **Code:** {markdown(code)}')
         lines += [f'  - **Expiry:** {markdown(expiry)}', f'  - **Conditions:** {markdown(terms)}']
