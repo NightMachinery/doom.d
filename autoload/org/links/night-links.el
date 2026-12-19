@@ -55,7 +55,8 @@
   (setq org-id-link-to-org-use-id 'create-if-interactive)
 
   (defun night/org-title (&optional file-path)
-    "Returns the string used by default for the current org file's title."
+    "Return the default Org title for FILE-PATH or the current file.
+Include the parent of a bare version such as 6.3, v6.3 or 6.3a."
     (interactive)
     (let* (
            (bfn (cond
@@ -126,23 +127,29 @@
                        (funcall preserve it "online")
                        (funcall preserve it "code")
                        (funcall preserve it "rules")
-                       (prog1 (f-dirname it)
-                         (message "it: %s" it))
-                       (f-base it)
+                       (f-dirname it)
+                       ;; A directory's final dot never starts a file extension.
+                       (f-filename it)
                        (replace-regexp-in-string magic_marker "/" it)))
                 ""))
            (parent (cond
                     ((not (or (equalp parent-2 "")
                               (equalp parent-2 ".")))
                      (concat parent-2 "/"))
-                    (t parent))))
-      (--> fb
-           (if (and parent
-                    ;; (< 7 (length it))
-                    )
-               (concat parent it)
-             it)
-           (replace-regexp-in-string "/\\(?:gen\\|notes\\|readme\\)$" "" it))))
+                    (t parent)))
+           (title (replace-regexp-in-string
+                   "/\\(?:gen\\|notes\\|readme\\)$" "" (concat parent fb))))
+      ;; Only a generic filename can leave a directory as the entire title.
+      (cond
+       ((and (equal title parent-2)
+             (string-match-p
+              (rx-let ((version (seq (+ digit) (* "." (+ digit)))))
+                (rx bos (or (seq (? alpha) version) (seq version alpha)) eos))
+              title))
+        (let ((context (f-filename (f-dirname (f-dirname bfn)))))
+          (cond ((member context '("" "." "..")) title)
+                (t (concat context "/" title)))))
+       (t title))))
   (comment
    (f-base "HOME:.zshrc")
    (f-base ".zshrc")

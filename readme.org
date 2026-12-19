@@ -79,6 +79,8 @@ Create a helper function `night/z-var-get` which, when brish is available (`nigh
 **** See [[file:docs/audiofile-mpv-server.md][docs/audiofile-mpv-server.md]].
 
 * Notes
+** Generated Org titles
+*** Expand =<t= at the start of a line to insert a title from the path. For example, =Astra/6.3/gen.org= gives =Astra/6.3=. See [[file:docs/org-store-link-description.md][how Org derives titles and link descriptions]].
 ** Open a document's PDF
 *** Opening a local PDF from the file picker, Dired, or an Org file link uses =zopen=. Use =C-u C-c C-o= on an Org link to read it in Emacs.
 *** =M-x night/open-corresponding-pdf= opens the current document's existing PDF with =zopen=. In Org it honors =#+EXPORT_FILE_NAME:= and falls back to a same-named PDF next to the source file. See [[file:docs/org-corresponding-pdf.md][PDF lookup and Org links]].

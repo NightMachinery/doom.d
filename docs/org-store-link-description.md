@@ -93,6 +93,18 @@ With no precise target, `org-id-store-link` keeps its own `#+TITLE:`-derived
 description natively, so the Bug 1 advice becomes a no-op on the title line. It
 is still needed for prose preamble lines and for body lines under a heading.
 
+## Titles derived from paths
+
+The Org title snippets and the link description fallback both call
+`night/org-title`. It keeps dots in directory names and drops a final
+`gen.org`, `notes.org` or `readme.org` when a directory supplies the title.
+If that leaves a number or dotted version with at most one letter at either
+end, it includes one more directory when available.
+
+- `Astra/6.3/gen.org` gives `Astra/6.3`.
+- `Astra/v6.3/notes.org` and `Astra/6.3a/readme.org` give `Astra/v6.3` and `Astra/6.3a`.
+- `Astra/6.3/spec.org` already identifies a topic, so it gives `6.3/spec`.
+
 ## Related
 
 - `docs/org-id-to-links.md`
