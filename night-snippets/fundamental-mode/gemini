@@ -1,0 +1,7 @@
+# -*- mode: snippet -*-
+# name: gemini-neon
+# key: gem
+# uuid: gem
+# type: command
+# --
+(night/yas-expand-model-tag "Gemini4:Neon")

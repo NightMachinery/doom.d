@@ -1,0 +1,7 @@
+# -*- mode: snippet -*-
+# name: gemini-carbon
+# key: gemc
+# uuid: gemc
+# type: command
+# --
+(night/yas-expand-model-tag "Gemini4:Carbon")
