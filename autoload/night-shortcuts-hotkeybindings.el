@@ -72,6 +72,54 @@
   (interactive)
   (insert "€"))
 
+(defun night/insert-eszett ()
+  "Insert a German eszett (sharp s) at point."
+  (interactive)
+  (insert "ß"))
+
+(defun night/insert-capital-eszett ()
+  "Insert a capital German eszett at point."
+  (interactive)
+  (insert "ẞ"))
+
+(defun night/insert-en-dash ()
+  "Insert an en dash at point."
+  (interactive)
+  (insert "–"))
+
+(defun night/insert-german-quotes ()
+  "Insert a pair of German quotation marks and put point between them."
+  (interactive)
+  (insert "„“")
+  (backward-char))
+
+(defun night/insert-german-closing-quote ()
+  "Insert a German closing quotation mark, or step over the one at point."
+  (interactive)
+  (cond
+   ((eql (char-after) ?“) (forward-char))
+   (t (insert "“"))))
+
+(defun night/h-insert-accented (combining bare)
+  "Insert the letter that invoked this command with the accent COMBINING.
+If it was invoked by space, insert the string BARE."
+  (insert
+   (cond
+    ((eql last-command-event ?\s) bare)
+    (t (ucs-normalize-NFC-string (string last-command-event combining))))))
+
+(defun night/insert-umlaut ()
+  "Insert the letter that invoked this command, with an umlaut.
+Space inserts a bare diaeresis."
+  (interactive)
+  (night/h-insert-accented #x308 "¨"))
+
+(defun night/insert-acute ()
+  "Insert the letter that invoked this command, with an acute accent.
+Space inserts a bare acute accent."
+  (interactive)
+  (night/h-insert-accented #x301 "´"))
+
 (night/set-leader-keys "z s" 'save-some-buffers)
 ;;;
 (map!
@@ -86,6 +134,32 @@
 (after! evil
   ;; Option+Shift+2 on a US macOS keyboard arrives as Meta+@.
   (map! :ni "M-@" #'night/insert-euro)
+  ;; Option keys as on a US macOS keyboard, except for `M-S', and that `M-W'
+  ;; also inserts the closing quote. Insert state only: elsewhere these keep
+  ;; their Emacs meanings, e.g. `M-s' is the prefix of `search-map'.
+  (map!
+   :i "M-s" #'night/insert-eszett
+   :i "M-S" #'night/insert-capital-eszett
+   :i "M--" #'night/insert-en-dash
+   :i "M-W" #'night/insert-german-quotes)
+  ;; In a terminal, `M-[' is also the start of the arrow and function keys, so
+  ;; bind it only in the GUI. Kitty sends a literal closing quote for Option+[.
+  (evil-define-key* 'insert 'global
+    (kbd "M-[")
+    '(menu-item "" night/insert-german-closing-quote
+      :filter (lambda (cmd) (and (display-graphic-p) cmd)))
+    ;; Step over an existing closing quote; otherwise self-insert as usual.
+    "“"
+    '(menu-item "" night/insert-german-closing-quote
+      :filter (lambda (cmd) (and (eql (char-after) ?“) cmd))))
+  ;; Option+U and Option+E are dead keys: press one, then a letter. These are
+  ;; all the ASCII letters with a precomposed form (`t' has no capital).
+  (dolist (spec '(("M-u" night/insert-umlaut "aehiotuwxyAEHIOUWXY")
+                  ("M-e" night/insert-acute
+                   "acegiklmnoprsuwyzACEGIKLMNOPRSUWYZ")))
+    (dolist (key (cons "SPC" (split-string (nth 2 spec) "" t)))
+      (evil-define-key* 'insert 'global
+        (kbd (concat (nth 0 spec) " " key)) (nth 1 spec))))
 
   (evil-define-motion evil-beginning-of-line-or-visual-line (count)
     "Move the cursor to the first character of the current screen
