@@ -124,20 +124,29 @@ To fix it, copy the API key of your app at https://isthereanydeal.com/apps/my/ (
 }
 
 
+def send_plain(title, body):
+    command = '[[ -n ${tlg_heart-} ]] && command tsend --parse-mode=none -- "${tlg_heart}" "$1"'
+    result = subprocess.run(['zsh', '-lc', command, 'gmail-offers', f'{title}\n\n{body}'],
+                            capture_output=True, timeout=90)
+    return result.returncode == 0
+
+
 def raise_alert(state, service, error):
-    """File one blocking desk question per outage of a service."""
+    """Report each outage of a service once: a blocking desk question from an agent session, else a Telegram message."""
     alerts = state.setdefault('alerts', {})
     if alerts.get(service):
         return
     spec = ALERTS[service]
     on_answer = shlex.join([sys.executable, str(Path(__file__).resolve()), 'alert-answered', service])
-    body = (spec['body'].format(error=' '.join(str(error).split())[:300]) + '\n\n'
+    problem = spec['body'].format(error=' '.join(str(error).split())[:300])
+    body = (problem + '\n\n'
             'Answering only re-arms this alert: if the next scan still has the problem, it asks again. '
             'When a scan gets through, it says so here.\n')
     result = desk('ask', '--blocked', '--node', desk_node(), '--on-answer', on_answer,
                   '--title', spec['title'], text=body)
-    if result.returncode:
-        print('agent-desk ask failed: ' + ' '.join(result.stderr.split())[:300], file=sys.stderr)
+    #: The desk refuses callers that are no agent session, such as a Paseo command.
+    if result.returncode and not send_plain(spec['title'], re.sub(r',? (then|and) answer this question', '', problem)):
+        print('Neither agent-desk nor Telegram took the alert: ' + ' '.join(result.stderr.split())[:300], file=sys.stderr)
         return
     question = re.search(r'\bq-[0-9a-z]+\b', result.stdout)
     alerts[service] = {'question': question[0] if question else '', 'since': int(time.time())}
@@ -149,9 +158,10 @@ def clear_alert(state, service):
     if not alert:
         return
     save(state)
-    if alert.get('question'):
-        title, text = ALERTS[service]['recovered']
-        desk('tell', '--re', alert['question'], '--title', title, text=text + '\n')
+    title, text = ALERTS[service]['recovered']
+    question = alert.get('question')
+    if not question or desk('tell', '--re', question, '--title', title, text=text + '\n').returncode:
+        send_plain(title, text)
 
 
 def save(state):

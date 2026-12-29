@@ -46,7 +46,13 @@ IsThereAnyDeal key first, and files a blocking question when the key file is
 missing or the API rejects the key (HTTP 401 or 403); a network error asks
 nothing. Answering a question re-arms its alert, so a scan that still has the
 problem asks again; the first scan that gets through says so on the same
-question.
+question. The desk takes questions from agent sessions only, so the daily run
+sends these alerts to Telegram instead, once per outage.
+
+The daily run is the Paseo schedule "Gmail offers scan". Its command before the
+run, `email/bin/night-gmail-offers-scan.py`, does all the work and prints
+nothing, so Paseo asks no model itself and logs the run as skipped. Counts go
+to `~/logs/gmail-offers.log`.
 
 To sign in again, use your own Google OAuth client. Lieer's built-in client was
 deleted in 2026-11, so `authorize` without `-c` no longer works.

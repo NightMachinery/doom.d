@@ -98,7 +98,7 @@ class OfferHistoryTest(unittest.TestCase):
             {'messages': [{'id': 'keepa'}]}, meta,
         ]) as request, redirect_stdout(io.StringIO()) as output:
             offers.fetch(state)
-        self.assertEqual(request.call_args.kwargs['metadataHeaders'], 'From')
+        self.assertEqual(request.call_args.kwargs['metadataHeaders'], ['From', 'To'])
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(self.saved()['delivered_offers'], [grace, active])
         self.assertNotIn('pending', self.saved())
@@ -112,6 +112,18 @@ class OfferHistoryTest(unittest.TestCase):
         offers.complete_scan(state, 'scan', [self.offer()])
         self.notify.assert_called_once()
         self.assertEqual(len(self.saved()['delivered_offers']), 2)
+
+    def test_alert_goes_to_telegram_once_when_the_desk_refuses(self):
+        refused = offers.subprocess.CompletedProcess([], 1, '', 'only agent sessions join')
+        with patch.object(offers, 'desk', return_value=refused), patch.object(offers, 'send_plain') as send:
+            state = {}
+            offers.raise_alert(state, 'gmail', 'invalid_grant')
+            offers.raise_alert(state, 'gmail', 'invalid_grant')
+            self.assertEqual(send.call_count, 1)
+            self.assertNotIn('answer this question', send.call_args.args[1])
+            offers.clear_alert(state, 'gmail')
+            self.assertEqual(send.call_count, 2)
+            self.assertNotIn('gmail', state['alerts'])
 
 
 if __name__ == '__main__':

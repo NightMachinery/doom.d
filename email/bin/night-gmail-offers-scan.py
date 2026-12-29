@@ -12,6 +12,10 @@ Mails about passwords, sign-ins and codes are never shown to the model.
 
     night-gmail-offers-scan.py             # scan, deliver, advance the checkpoint
     night-gmail-offers-scan.py --dry-run   # print what would be sent; change nothing
+
+The Paseo schedule "Gmail offers scan" runs it every day as its command before the
+run. Standard output stays empty, so Paseo never asks the schedule's own model:
+this script asks one for each mail instead. Counts go to ~/logs/gmail-offers.log.
 """
 
 import argparse
@@ -79,6 +83,16 @@ Look closely at theatre, opera, cinema, concert and museum offers for students o
 Fields: `merchant` is the usual name. `offer_scope` is a short, stable English label of what is discounted; reuse the wording of `already_sent` where it fits. `conditions` covers eligibility, minimum spend and how to redeem. `links` are redemption links copied exactly from the mail. `english_excerpt` is a short English version of the relevant passage, under 850 characters. `image_ids` names up to two images from `images` that clearly show the offered product; leave out logos, banners and anything unclear. Leave out e-mail addresses, personal links, tracking and unsubscribe links."""
 
 
+LOG = Path.home() / 'logs/gmail-offers.log'
+
+
+def report(line):
+    print(line, file=sys.stderr)
+    LOG.parent.mkdir(exist_ok=True)
+    with LOG.open('a') as log:
+        print(f'{dt.datetime.now():%F %T} {line}', file=log)
+
+
 def quiet(function, *args):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -98,7 +112,7 @@ def usable(offer, mail, state, pending):
     try:
         list(base.render_offers([offer], pending, state))
     except (ValueError, KeyError, TypeError, OverflowError) as error:
-        print(f'{mail["id"]}: offer dropped: {error}', file=sys.stderr)
+        report(f'{mail["id"]}: offer dropped: {error}')
         return False
     return True
 
@@ -152,17 +166,19 @@ def main():
         except base.GmailAuthError as error:
             if not args.dry_run:
                 base.raise_alert(state, 'gmail', error)
-            sys.exit(f'Gmail sign-in failed: {error}')
+            report(f'Gmail sign-in failed: {error}')
+            sys.exit(1)
         except AskError as error:
             #: The checkpoint stays, so the next run covers these mails again.
-            sys.exit(f'The model could not be asked: {error}')
+            report(f'The model could not be asked: {error}')
+            sys.exit(1)
         if args.dry_run:
             print(json.dumps({'count': count, 'offers': offers}, ensure_ascii=False, indent=1))
             return
         base.clear_alert(state, 'gmail')
         if token:
             base.complete_scan(state, token, offers)
-        print(f'{dt.datetime.now():%F %T} {count} offers={len(offers)}')
+        report(f'{count} offers={len(offers)}')
 
 
 if __name__ == '__main__':
