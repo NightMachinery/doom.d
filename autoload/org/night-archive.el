@@ -125,7 +125,9 @@ if LOCATION is not given, the value of `org-archive-location' is used."
                   (push (list :heading (org-get-heading t t t t)
                               :tags (org-get-tags nil :local))
                         parents))
-                parents)))))
+                parents))))
+         ;; Their titles, as Org writes them into ARCHIVE_OLPATH.
+         (path (when fix-archive-p (org-get-outline-path))))
     ;; Suppress `org-archive-subtree''s intermediate save so we save once after
     ;; hierarchy reconstruction, and respect `night/org-archive-save-mode'.
     (let ((org-archive-subtree-save-file-p nil))
@@ -137,14 +139,9 @@ if LOCATION is not given, the value of `org-archive-location' is used."
       (with-current-buffer buffer
         (goto-char (point-max))
         (while (org-up-heading-safe))
-        (let* ((olpath (org-entry-get (point) "ARCHIVE_OLPATH"))
-               (path (and olpath
-                          (--map
-                           (replace-regexp-in-string "^/" "" it)
-                           (s-slice-at "/\\sw" olpath))))
-               (level 1)
-               tree-text)
-          (when olpath
+        (let ((level 1)
+              tree-text)
+          (when path
             (org-mark-subtree)
             (setq tree-text (buffer-substring (region-beginning) (region-end)))
             (let (this-command) (org-cut-subtree))
@@ -155,7 +152,10 @@ if LOCATION is not given, the value of `org-archive-location' is used."
                 (lambda (heading)
                   (if (re-search-forward
                        (rx-to-string
-                        `(: bol (repeat ,level "*") (1+ " ") ,heading)) nil t)
+                        `(: bol (repeat ,level "*") (1+ " ") ,heading
+                            (opt (1+ blank) ":" (1+ (any alnum "_@#%:")) ":")
+                            (0+ blank) eol))
+                       nil t)
                       (progn
                         (org-narrow-to-subtree)
                         (org-set-tags (plist-get (car parents-and-tags) :tags)))

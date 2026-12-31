@@ -4,24 +4,9 @@
 (require 'org)
 (require 'org-archive)
 
-(unless (fboundp '--map)
-  (defmacro --map (form list)
-    `(mapcar (lambda (it) ,form) ,list)))
-
 (unless (fboundp '-each)
   (defun -each (list fn)
     (mapc fn list)))
-
-(unless (fboundp 's-slice-at)
-  (defun s-slice-at (regexp s)
-    (let ((pos 0)
-          (res nil))
-      (while (string-match regexp s (if (> pos 0) (1+ pos) 0))
-        (let ((idx (match-beginning 0)))
-          (push (substring s pos idx) res)
-          (setq pos idx)))
-      (push (substring s pos) res)
-      (nreverse res))))
 
 (load (expand-file-name "../autoload/org/night-archive.el"
                         (file-name-directory (or load-file-name buffer-file-name)))
@@ -120,6 +105,58 @@
       (setq arch-buf (find-buffer-visiting arch-file))
       (should (buffer-modified-p src-buf))
       (should (buffer-modified-p arch-buf)))))
+
+(defun night/test-org-archive-headings (source archive heading)
+  "Archive HEADING of a note with SOURCE; return the archive's heading lines.
+ARCHIVE is what the archive holds before, or nil when there is none."
+  (let* ((dir (make-temp-file "night-archive-test-" t))
+         (src-file (expand-file-name "notes.org" dir))
+         (arch-file (expand-file-name "notes.org_archive" dir))
+         (org-archive-location "%s_archive::")
+         (org-tags-column 0)
+         (night/org-archive-save-mode 'auto))
+    (unwind-protect
+        (progn
+          (with-temp-file src-file (insert source))
+          (when archive
+            (with-temp-file arch-file (insert archive)))
+          (with-current-buffer (find-file-noselect src-file)
+            (goto-char (point-min))
+            (re-search-forward (concat "^\\*+ " (regexp-quote heading) "$"))
+            (org-archive-subtree-default))
+          (with-temp-buffer
+            (insert-file-contents arch-file)
+            (cl-remove-if-not (lambda (line) (string-match-p "\\`\\*+ " line))
+                              (split-string (buffer-string) "\n"))))
+      (dolist (file (list src-file arch-file))
+        (let ((buf (find-buffer-visiting file)))
+          (when buf
+            (with-current-buffer buf
+              (set-buffer-modified-p nil))
+            (kill-buffer buf))))
+      (delete-directory dir t))))
+
+(ert-deftest night/org-archive-keeps-a-parent-with-a-slash-whole ()
+  "A slash in a parent's title does not make two parents of it."
+  (should (equal (night/test-org-archive-headings
+                  "* A/B testing\n** Button colour\n" nil "Button colour")
+                 '("* A/B testing" "** Button colour"))))
+
+(ert-deftest night/org-archive-compares-whole-titles ()
+  "A parent is not taken for another whose title only starts the same."
+  (should (equal (night/test-org-archive-headings
+                  "* Bed\n** New slats\n"
+                  "* Bedroom\n** Paint the door\n"
+                  "New slats")
+                 '("* Bedroom" "** Paint the door" "* Bed" "** New slats"))))
+
+(ert-deftest night/org-archive-finds-a-parent-with-tags ()
+  "Tags after a parent's title in the archive do not hide it."
+  (should (equal (night/test-org-archive-headings
+                  "* Garden :home:\n** Compost\n"
+                  "* Garden :home:\n** Fence\n"
+                  "Compost")
+                 '("* Garden :home:" "** Fence" "** Compost"))))
 
 (ert-deftest night/org-toggle-retired-tag-insert-and-detect ()
   "Insert `@retired' at start of heading title and remove it from anywhere in title."
