@@ -48,3 +48,12 @@
           (let ((face (overlay-get ov 'face)))
             (should (symbolp face))
             (should-not (consp face))))))))
+
+(ert-deftest night/urgent-tag-regex-takes-the-whole-line ()
+  "An urgent line is lit from end to end, for its tag or for its heading's status."
+  (cl-flet ((lit (line) (and (string-match night/urgent-tag-regex line) (match-string 0 line))))
+    (dolist (line '("* URGENT Mend the roof" "*** URGENT" "* TODO Mend the roof @urgent today"
+                    "- call them @ASAP" "* Roof :urgent:"))
+      (should (equal (lit line) line)))
+    (dolist (line '("* URGENTLY needed" "* TODO URGENT things" "URGENT, in a text" "*URGENT*" "@urgently"))
+      (should-not (lit line)))))

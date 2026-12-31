@@ -15,7 +15,7 @@
       (concat "\\(@great\\>\\|:great:\\|@forked\\|:forked:\\|@idea/accepted\\)" night/at-tag-char-regex "*")
       ;; "^.*\\(@great\\>\\|:great:\\|@forked\\|:forked:\\|@idea/accepted\\).*$"
       )
-(setq night/urgent-tag-regex "^.*\\(@urgent\\>\\|:urgent:\\|@ASAP\\|:ASAP:\\).*$")
+(setq night/urgent-tag-regex "^\\(?:.*\\(?:@urgent\\>\\|:urgent:\\|@ASAP\\|:ASAP:\\)\\|\\*+ URGENT\\>\\).*$")
 (setq night/CR-tag-regex (concat "\\(@CR\\>\\)" night/at-tag-char-regex "*"))
 (setq night/done-tag-regex (concat "\\(@done\\>\\)" night/at-tag-char-regex "*"))
 (setq night/moved-tag-regex (concat "\\(@moved\\>\\)" night/at-tag-char-regex "*"))

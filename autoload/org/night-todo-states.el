@@ -16,7 +16,7 @@
   (night/modify-org-done-face)
 
   (setq org-todo-keywords
-        '((sequence "TODO(t)" "LOOP" "STRT(s)" "WAIT(w)" "|" "DONE(d)" "KILL(k)")
+        '((sequence "TODO(t)" "URGENT(u)" "LOOP" "STRT(s)" "WAIT(w)" "MAYBE(m)" "|" "DONE(d)" "KILL(k)")
           (sequence
            "@idea(i)"
            "IDEA"
