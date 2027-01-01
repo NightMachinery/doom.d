@@ -54,6 +54,11 @@ run, `email/bin/night-gmail-offers-scan.py`, does all the work and prints
 nothing, so Paseo asks no model itself and logs the run as skipped. Counts go
 to `~/logs/gmail-offers.log`.
 
+A program of yours can have the same model look for something else in the same
+mails, without reading a mail itself: `offer-scan/finds-hook`. The top of
+`email/bin/night-gmail-offers-scan.py` says how it is called; deleting the file
+ends it.
+
 To sign in again, use your own Google OAuth client. Lieer's built-in client was
 deleted in 2026-11, so `authorize` without `-c` no longer works.
 

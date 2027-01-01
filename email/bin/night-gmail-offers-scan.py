@@ -10,6 +10,13 @@ escaped before it is sent.
 
 Mails about passwords, sign-ins and codes are never shown to the model.
 
+A program of yours can have the model look for something else in the same mails:
+put it at ~/.local/share/night-gmail/offer-scan/finds-hook. Called with --ask it
+prints what to look for, as JSON: {"task": ..., "schema": <the form of a list>}.
+After the scan it gets {"finds": [...]} on standard input, each find with the
+sender's site, the date and the link of its mail, but never a mail. What it does
+not take waits for the next scan. Delete the file to end this.
+
     night-gmail-offers-scan.py             # scan, deliver, advance the checkpoint
     night-gmail-offers-scan.py --dry-run   # print what would be sent; change nothing
 
@@ -28,6 +35,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -84,6 +92,7 @@ Fields: `merchant` is the usual name. `offer_scope` is a short, stable English l
 
 
 LOG = Path.home() / 'logs/gmail-offers.log'
+HOOK = base.STATE / 'finds-hook'
 
 
 def report(line):
@@ -117,11 +126,58 @@ def usable(offer, mail, state, pending):
     return True
 
 
+def hook(*args, given=''):
+    """What the hook answers, or None when there is none or it fails."""
+    if not HOOK.exists():
+        return None
+    try:
+        run = subprocess.run([HOOK, *args], input=given, text=True, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        report(f'finds-hook: {type(error).__name__}')
+        return None
+    if run.returncode:
+        report('finds-hook: ' + (' '.join(run.stderr.split())[:200] or f'exit code {run.returncode}'))
+        return None
+    return run.stdout
+
+
+def wishes():
+    """The task and the schema for the model, with what the hook wants besides."""
+    task = TASK.format(now=dt.datetime.now().astimezone().isoformat(timespec='minutes'))
+    try:
+        wish = json.loads(hook('--ask') or '')
+        schema = copy.deepcopy(SCHEMA)
+        schema['properties']['finds'] = wish['schema']
+        schema['required'].append('finds')
+        return task + '\n\n' + wish['task'], schema
+    except (ValueError, KeyError, TypeError):
+        return task, SCHEMA
+
+
+def said(find, mail):
+    """A find without what its mail does not say: a model may make up a code, a link or a quote."""
+    text = ' '.join(f'{mail["subject"]} {mail["body"]}'.split())
+    find = {k: v for k, v in find.items()
+            if k not in ('code', 'link', 'quote') or ' '.join(str(v).split()) in text}
+    return find | {'mail': {'from': base.parseaddr(mail['sender'])[1].rpartition('@')[2], 'date': mail['received'][:10]}}
+
+
+def hand_over(state):
+    """Give the hook what was found; it waits in the state until the hook has taken it."""
+    if state.get('finds'):
+        answer = hook(given=json.dumps({'finds': state['finds']}))
+        if answer is not None:
+            report('finds-hook: ' + ' '.join(answer.split())[:200])
+            del state['finds']
+            base.save(state)
+
+
 def scan(state, model):
     batch = quiet(base.fetch, state)
     if not batch:
-        return None, [], {'mails': 0}
-    offers, count = [], {'mails': len(batch['ids']), 'account': 0, 'expired': 0}
+        return None, [], [], {'mails': 0}
+    offers, finds, count = [], [], {'mails': len(batch['ids']), 'account': 0, 'expired': 0}
+    task, schema = wishes()
     for message_id in batch['ids']:
         mail = quiet(base.open_message, state, batch['token'], message_id)
         if mail.get('expired'):
@@ -132,12 +188,16 @@ def scan(state, model):
             continue
         sent = batch['delivered_offers'] + [
             {k: o.get(k) for k in ('merchant', 'offer_scope', 'percent', 'eur', 'code', 'expires')} for o in offers]
-        answer = ask(TASK.format(now=dt.datetime.now().astimezone().isoformat(timespec='minutes'))
-                     + '\n\nalready_sent: ' + json.dumps(sent, ensure_ascii=False),
+        answer = ask(task + '\n\nalready_sent: ' + json.dumps(sent, ensure_ascii=False),
                      json.dumps({k: v for k, v in mail.items() if k != 'id'}, ensure_ascii=False),
-                     schema=SCHEMA, model=model)
+                     schema=schema, model=model)
         offers += [o for o in answer.get('offers', []) if usable(o, mail, state, state['pending'])]
-    return batch['token'], offers, count
+        link = state['pending'].get('sources', {}).get(message_id, '')
+        for find in answer.get('finds', []):
+            find = said(find, mail)
+            find['mail']['link'] = link
+            finds.append(find)
+    return batch['token'], offers, finds, count
 
 
 def main():
@@ -162,7 +222,7 @@ def main():
         try:
             if not args.dry_run:
                 base.check_itad(state)
-            token, offers, count = scan(state, args.model)
+            token, offers, finds, count = scan(state, args.model)
         except base.GmailAuthError as error:
             if not args.dry_run:
                 base.raise_alert(state, 'gmail', error)
@@ -173,12 +233,15 @@ def main():
             report(f'The model could not be asked: {error}')
             sys.exit(1)
         if args.dry_run:
-            print(json.dumps({'count': count, 'offers': offers}, ensure_ascii=False, indent=1))
+            print(json.dumps({'count': count, 'offers': offers, 'finds': finds}, ensure_ascii=False, indent=1))
             return
         base.clear_alert(state, 'gmail')
+        if finds:
+            state['finds'] = (state.get('finds', []) + finds)[-200:]
         if token:
             base.complete_scan(state, token, offers)
-        report(f'{count} offers={len(offers)}')
+        report(f'{count} offers={len(offers)} finds={len(finds)}')
+        hand_over(state)
 
 
 if __name__ == '__main__':
